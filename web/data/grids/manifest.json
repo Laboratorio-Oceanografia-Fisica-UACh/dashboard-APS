@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T02:22:46.624937+00:00",
+  "generated_at": "2026-12-03T07:13:59.377397+00:00",
   "grids": {
     "era5_reanalysis": {
       "2026-10-31": {
@@ -222087,61 +222087,61 @@
       }
     },
     "noaa_gfs_forecast": {
-      "2026-12-01": {
-        "file": "noaa_gfs_forecast/2026-12-01.json",
+      "2026-12-03": {
+        "file": "noaa_gfs_forecast/2026-12-03.json",
         "forecast_hour": 0,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 193751
-      },
-      "2026-12-02": {
-        "file": "noaa_gfs_forecast/2026-12-02.json",
-        "forecast_hour": 24,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 193118
-      },
-      "2026-12-03": {
-        "file": "noaa_gfs_forecast/2026-12-03.json",
-        "forecast_hour": 48,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194566
+        "bytes": 192958
       },
       "2026-12-04": {
         "file": "noaa_gfs_forecast/2026-12-04.json",
-        "forecast_hour": 72,
+        "forecast_hour": 24,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 195157
+        "bytes": 194593
       },
       "2026-12-05": {
         "file": "noaa_gfs_forecast/2026-12-05.json",
-        "forecast_hour": 96,
+        "forecast_hour": 48,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 194371
+        "bytes": 194704
       },
       "2026-12-06": {
         "file": "noaa_gfs_forecast/2026-12-06.json",
-        "forecast_hour": 120,
+        "forecast_hour": 72,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 194475
+        "bytes": 194525
       },
       "2026-12-07": {
         "file": "noaa_gfs_forecast/2026-12-07.json",
-        "forecast_hour": 144,
+        "forecast_hour": 96,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 194161
+        "bytes": 194124
       },
       "2026-12-08": {
         "file": "noaa_gfs_forecast/2026-12-08.json",
+        "forecast_hour": 120,
+        "n_lats": 121,
+        "n_lons": 201,
+        "bytes": 194450
+      },
+      "2026-12-09": {
+        "file": "noaa_gfs_forecast/2026-12-09.json",
+        "forecast_hour": 144,
+        "n_lats": 121,
+        "n_lons": 201,
+        "bytes": 194645
+      },
+      "2026-12-10": {
+        "file": "noaa_gfs_forecast/2026-12-10.json",
         "forecast_hour": 168,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 194652
+        "bytes": 194671
       }
     }
   }
