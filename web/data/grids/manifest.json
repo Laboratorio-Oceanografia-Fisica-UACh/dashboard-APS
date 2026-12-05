@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04T14:49:35.461877+00:00",
+  "generated_at": "2026-12-05T15:36:58.691176+00:00",
   "grids": {
     "era5_reanalysis": {
       "2026-10-31": {
@@ -222096,10 +222096,10 @@
       },
       "2026-12-05": {
         "file": "noaa_gfs_forecast/2026-12-05.json",
-        "forecast_hour": 24,
+        "forecast_hour": 0,
         "n_lats": 121,
         "n_lons": 201,
-        "bytes": 194794
+        "bytes": 194840
       },
       "2026-12-06": {
         "file": "noaa_gfs_forecast/2026-12-06.json",
