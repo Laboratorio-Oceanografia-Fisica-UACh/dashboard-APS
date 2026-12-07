@@ -195,24 +195,19 @@
   <!-- Fila de Mapas Cartográficos Sinópticos -->
   <section class="maps-section">
     <div class="maps-grid">
-      <!-- Mapa 1: Presión Superficial e Isobaras -->
+      <!-- Mapa 1: Presión Superficial -->
       <div class="grid-card map-card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Mapa de Presión Atmosférica (PA) e Isobaras Sinópticas</h2>
-            <p class="card-desc">Par dinámico: Núcleo (+) y Centroide (◇), Marching Squares 2D e Isóbara Crítica 1020
-              hPa</p>
+            <h2 class="card-title">Mapa de Presión Atmosférica (PA)</h2>
+            <p class="card-desc">Relleno en bandas de 4 hPa, isóbaras Marching Squares 2D y Par Dinámico: Núcleo (+) y
+              Centroide (◇)</p>
           </div>
-          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-            <span class="badge"
-              style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.75rem;">⭐
-              Isóbara 1020 hPa Destacada</span>
-            <span class="badge"
-              style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-size: 0.75rem;">🔲
-              Caja Norpatagonia</span>
-            <span id="mapCenterCoordBadge" class="badge"
-              style="background: rgba(0, 210, 255, 0.12); color: #7dd3fc; border: 1px solid rgba(0, 210, 255, 0.35); font-size: 0.75rem;">Par
-              Dinámico: N/D</span>
+          <div class="map-header-actions">
+            <button id="roiToggleBtn" class="map-fill-toggle" type="button" aria-pressed="false"
+              title="Dibujar un área de monitoreo sobre el mapa">▣ Área</button>
+            <button id="pressureFillToggle" class="map-fill-toggle" type="button" aria-pressed="true"
+              title="Mostrar u ocultar el relleno de presión superficial">▦ Relleno</button>
           </div>
         </div>
         <div class="card-body">
@@ -272,6 +267,57 @@
           <label for="timelineDatePicker" class="timeline-picker-label">Ir a fecha:</label>
           <input type="date" id="timelineDatePicker" class="timeline-date-input" title="Saltar a una fecha específica">
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Panel del área de monitoreo seleccionable -->
+  <section class="roi-section" id="roiSection">
+    <div class="grid-card roi-card">
+      <div class="card-header">
+        <div>
+          <div class="map-title-row">
+            <h2 class="card-title">Área de monitoreo seleccionada</h2>
+            <span id="roiExtentBadge" class="badge badge-roi">Sin área</span>
+          </div>
+          <p class="card-desc">Activa "▣ Área" en el mapa y arrastra para delimitar la zona. Mínimo 1° × 1°.</p>
+        </div>
+        <button id="roiResetBtn" class="map-fill-toggle" type="button" disabled>↺ Quitar área</button>
+      </div>
+      <div class="card-body roi-body">
+        <div class="roi-grid">
+          <div class="roi-metric">
+            <span class="roi-label">Presión media</span>
+            <span class="roi-value" id="roiMean">--</span>
+            <span class="roi-hint">hPa</span>
+          </div>
+          <div class="roi-metric">
+            <span class="roi-label">ΔP vs. océano</span>
+            <span class="roi-value" id="roiDelta">--</span>
+            <span class="roi-hint">hPa</span>
+          </div>
+          <div class="roi-metric">
+            <span class="roi-label">Área ≥ 1020 hPa</span>
+            <span class="roi-value" id="roiCoverage">--</span>
+            <span class="roi-hint">% del área</span>
+          </div>
+          <div class="roi-metric">
+            <span class="roi-label">Rango</span>
+            <span class="roi-value" id="roiRange">--</span>
+            <span class="roi-hint">mín – máx (hPa)</span>
+          </div>
+          <div class="roi-metric">
+            <span class="roi-label">Gradiente medio</span>
+            <span class="roi-value" id="roiGradient">--</span>
+            <span class="roi-hint">hPa / 100 km</span>
+          </div>
+          <div class="roi-metric">
+            <span class="roi-label">Anomalía WMO 1994–2023</span>
+            <span class="roi-value" id="roiAnomaly">--</span>
+            <span class="roi-hint">hPa y z</span>
+          </div>
+        </div>
+        <p class="roi-footnote" id="roiFootnote">Sin área seleccionada.</p>
       </div>
     </div>
   </section>
@@ -918,6 +964,7 @@
     <!-- Scripts del Dashboard con versión para evitar caché local -->
     <script src="js/model_selector.js?v=5.4"></script>
     <script src="js/grid_store.js?v=5.4"></script>
+    <script src="js/roi.js?v=5.4"></script>
     <script src="js/maps.js?v=5.4"></script>
     <script src="js/charts.js?v=5.4"></script>
     <script src="js/main.js?v=5.4"></script>

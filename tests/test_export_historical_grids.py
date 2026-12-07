@@ -21,10 +21,11 @@ from pipeline.calculate_aps_metrics import extract_latest_spatial_grid
 from pipeline.export_historical_grids import (
     ANNUAL_NAME,
     MONTHLY_NAME,
-    FULL_STRIDE,
+    RECENT_STRIDE,
+    MID_STRIDE,
     HISTORICAL_STRIDE,
     discover_netcdf_files,
-    fecha_corte,
+    fechas_corte,
     stride_para_fecha,
 )
 from pipeline.grid_export import build_grid_document, load_grid_manifest, export_grid_documents
@@ -50,14 +51,34 @@ def _documento(modelo, fecha, filas, columnas):
 class TestExportadorHistorico(unittest.TestCase):
 
     def test_resolucion_por_ventana_reciente(self):
-        """La ventana reciente usa 0.5° y el histórico 1.0°, sin interpolationes."""
-        corte = fecha_corte("2026-11-10", 90)
-        self.assertEqual(corte, "2026-08-13")
-        self.assertEqual(stride_para_fecha("2026-11-10", corte), FULL_STRIDE)
-        self.assertEqual(stride_para_fecha("2026-08-13", corte), FULL_STRIDE)
-        self.assertEqual(stride_para_fecha("2026-08-12", corte), HISTORICAL_STRIDE)
-        self.assertIsNone(fecha_corte("2026-11-10", 0))
-        self.assertEqual(stride_para_fecha("1994-01-01", None), HISTORICAL_STRIDE)
+        """La ventana operativa usa 0.25°, el último año 0.5° y el resto 1.0°."""
+        corte_reciente, corte_medio = fechas_corte("2026-11-10", 90, 365)
+        self.assertEqual(corte_reciente, "2026-08-13")
+        self.assertEqual(corte_medio, "2025-11-11")
+        self.assertEqual(
+            stride_para_fecha("2026-11-10", corte_reciente, corte_medio),
+            RECENT_STRIDE,
+        )
+        self.assertEqual(
+            stride_para_fecha("2026-08-13", corte_reciente, corte_medio),
+            RECENT_STRIDE,
+        )
+        self.assertEqual(
+            stride_para_fecha("2026-08-12", corte_reciente, corte_medio),
+            MID_STRIDE,
+        )
+        self.assertEqual(
+            stride_para_fecha("2025-11-11", corte_reciente, corte_medio),
+            MID_STRIDE,
+        )
+        self.assertEqual(
+            stride_para_fecha("2025-11-10", corte_reciente, corte_medio),
+            HISTORICAL_STRIDE,
+        )
+        self.assertEqual(fechas_corte("2026-11-10", 0, 0), (None, None))
+        self.assertEqual(
+            stride_para_fecha("1994-01-01", None, None), HISTORICAL_STRIDE
+        )
 
     def test_nomenclatura_anual_y_mensual(self):
         """El exportador acepta ambos convenios, a diferencia del motor de métricas."""

@@ -20,6 +20,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let focusedModelId = 'era5_reanalysis';
   let gridStore = null;
   let mapRequestToken = 0;
+  let roiPanel = null;
 
   // 1. Instanciar Selector de Modelos y Mapas
   const modelSelector = new ModelSelector((selectedModelIds) => {
@@ -33,6 +34,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   mapsInstance = new DashboardMaps();
   gridStore = new GridStore({ baseUrl: 'data/grids/' });
+
+  roiPanel = new RoiPanel({
+    getField: () => (mapsInstance ? mapsInstance.getRoiField() : null),
+    onBoundsApplied: (bounds) => {
+      if (mapsInstance) mapsInstance.setRoiBounds(bounds, { notify: false });
+    },
+    // Resumen compacto flotante junto a la caja seleccionada. La sección
+    // inferior conserva el desglose completo.
+    onStats: (resumen) => {
+      if (mapsInstance) mapsInstance.renderRoiBadge(resumen);
+    }
+  });
+  mapsInstance.onRoiChange = (bounds) => {
+    if (roiPanel) roiPanel.setBounds(bounds);
+  };
 
   // 2. Instanciar Gráficos con callback de clic para sincronización con mapas
   chartsInstance = new DashboardCharts(modelSelector, (selectedDate) => {
@@ -508,6 +524,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       );
     } catch (error) {
       console.error('[MAPA ANOMALÍAS] Error al renderizar el campo de anomalías:', error);
+    }
+
+    if (roiPanel) {
+      roiPanel.refresh();
     }
   }
 

@@ -5,10 +5,12 @@
  * - Núcleo Continuo Submalla 2D (+) y Centroide Barométrico Adaptativo (◇).
  * - Vector Geodésico de Desacople Físico (Distancia D_nc y Rumbo Náutico θ).
  * - Trazado de Isobaras Reales (Marching Squares 2D) con Isóbara 1020 hPa destacada.
+ * - Relleno de presión superficial en bandas discretas de 4 hPa (980-1040 hPa)
+ *   con colorbar opcional; la rampa secuencial pasa por el dorado de la isóbara
+ *   crítica de 1020 hPa.
  * - Mapa 2: ráster divergente en bandas discretas de 4 hPa de la anomalía
  *   espacial (P - media oceánica del día), isolíneas cada 4 hPa, línea de cero
  *   y leyenda de clases sincronizada con el campo.
- * - Delimitación Cartográfica de la Caja Norpatagonia (Monitoreo de Bloqueos).
  * - Libre al 100% de cálculos y capas de surgencia de Bakun.
  * Dominio espacial extendido LOFA: 10°S a 56°S, 130°W a 70°W
  * (límite efectivo: máscara oceánica en 70.5°W)
@@ -244,6 +246,73 @@ function anomalyContourColor(value) {
 }
 
 // =============================================================================
+// ESCALA ABSOLUTA Y PALETA SECUENCIAL DEL CAMPO DE PRESIÓN SUPERFICIAL
+// Una sola rampa continua, sin bisagras ni cortes: azul (baja) -> verde
+// (intermedia) -> dorado/rojo (alta). El tramo cercano a 1020 hPa es
+// deliberadamente dorado, el mismo color de la isóbara crítica, para que
+// leyenda e isóbara se lean como el mismo dato sin marcas adicionales.
+// =============================================================================
+// Escala fija: permite comparar colores entre fechas distintas sin reescalados.
+// 980 hPa cubre el mínimo observado del dominio austral y 1040 hPa los bloqueos
+// extremos; los valores fuera de rango se saturan en la clase extrema.
+const PRESSURE_SCALE_MIN = 980;
+const PRESSURE_SCALE_MAX = 1040;
+const PRESSURE_BIN_HPA = 4;
+const PRESSURE_BIN_COUNT = Math.round(
+  (PRESSURE_SCALE_MAX - PRESSURE_SCALE_MIN) / PRESSURE_BIN_HPA
+);
+// Opacidad del relleno: suficiente para que cada banda conserve su matiz frente
+// a la colorbar sobre la base oscura, baja para no tapar isóbaras, par dinámico
+// ni retícula. El continente queda fuera del ráster, así que la costa sigue
+// leyéndose por contraste entre tierra gris y océano coloreado.
+const PRESSURE_FILL_ALPHA = 0.55;
+
+const PRESSURE_COLOR_STOPS = [
+  { p: 980, rgb: [76, 29, 149] },
+  { p: 990, rgb: [29, 78, 216] },
+  { p: 1000, rgb: [8, 145, 178] },
+  { p: 1010, rgb: [22, 163, 74] },
+  { p: 1016, rgb: [163, 230, 53] },
+  { p: 1020, rgb: [250, 204, 21] },
+  { p: 1026, rgb: [249, 115, 22] },
+  { p: 1032, rgb: [220, 38, 38] },
+  { p: 1040, rgb: [127, 29, 29] }
+];
+
+function pressureColor(p) {
+  const clamped = Math.max(PRESSURE_SCALE_MIN, Math.min(PRESSURE_SCALE_MAX, p));
+  for (let i = 0; i < PRESSURE_COLOR_STOPS.length - 1; i += 1) {
+    const a = PRESSURE_COLOR_STOPS[i];
+    const b = PRESSURE_COLOR_STOPS[i + 1];
+    if (clamped >= a.p && clamped <= b.p) {
+      const f = (clamped - a.p) / (b.p - a.p || 1);
+      return [
+        Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * f),
+        Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * f),
+        Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * f)
+      ];
+    }
+  }
+  return PRESSURE_COLOR_STOPS[PRESSURE_COLOR_STOPS.length - 1].rgb;
+}
+
+// Estilos precalculados por clase: el color se toma del centro de la banda para
+// que mapa y colorbar muestren exactamente el mismo swatch.
+const PRESSURE_BIN_STYLES = (() => {
+  const styles = [];
+  for (let index = 0; index < PRESSURE_BIN_COUNT; index += 1) {
+    const min = PRESSURE_SCALE_MIN + index * PRESSURE_BIN_HPA;
+    styles.push({
+      min,
+      max: min + PRESSURE_BIN_HPA,
+      rgb: pressureColor(min + PRESSURE_BIN_HPA / 2),
+      alpha: PRESSURE_FILL_ALPHA
+    });
+  }
+  return styles;
+})();
+
+// =============================================================================
 // CLASE PRINCIPAL: DASHBOARD MAPS (PAR DINÁMICO V5.3)
 // =============================================================================
 class DashboardMaps {
@@ -252,13 +321,32 @@ class DashboardMaps {
     this.anomalyMap = null;
 
     // Capas dinámicas
+    this.pressureFillLayer = null;
+    this.pressureLegend = null;
     this.isobarLayer = null;
     this.coreMarker = null;
     this.centroidMarker = null;
     this.decouplingLine = null;
-    this.patagoniaBoxLayer = null;
     this.anomalyLayer = null;
     this.anomalyLegend = null;
+
+    // Estado del relleno de presión (preferencia persistida en localStorage).
+    this.showPressureFill = true;
+    this._pressureField = null;
+    this._pressureFillOverlay = null;
+
+    // Herramienta de área seleccionable (ROI).
+    this.roiLayer = null;
+    this.roiLayerAnomaly = null;
+    this.roiPreview = null;
+    this.roiStart = null;
+    this.roiBounds = null;
+    this.roiToolActive = false;
+    this.onRoiChange = null;
+    this._roiToastTimer = null;
+    this._roiBadge = null;
+    this._roiBadgeStats = null;
+    this._roiBadgePinned = false;
 
     this.currentDate = null;
     this.currentModelId = null;
@@ -288,14 +376,22 @@ class DashboardMaps {
       zoom: defaultZoom,
       minZoom,
       maxZoom,
-      zoomControl: true,
+      zoomControl: false,
       preferCanvas: true
     });
 
+    // Control de zoom a la derecha: libera el borde oeste para los rótulos de
+    // latitud, que de otro modo quedan bajo los botones +/−.
+    L.control.zoom({ position: 'topright' }).addTo(this.pressureMap);
+
     L.tileLayer(baseTileUrl, tileOptions).addTo(this.pressureMap);
+    // El relleno se crea antes que las isóbaras: así queda siempre por debajo
+    // de las líneas, el par dinámico y la retícula.
+    this.pressureFillLayer = L.layerGroup().addTo(this.pressureMap);
     this.isobarLayer = L.layerGroup().addTo(this.pressureMap);
-    this.patagoniaBoxLayer = L.layerGroup().addTo(this.pressureMap);
+    this.roiLayer = L.layerGroup().addTo(this.pressureMap);
     this.pressureGridNotice = this.createGridNotice(this.pressureMap);
+    this.pressureLegend = this.createPressureLegend(this.pressureMap);
 
     // 2. Inicializar Mapa 2: Campo de Anomalías de Presión
     this.anomalyMap = L.map('anomalyMap', {
@@ -303,12 +399,15 @@ class DashboardMaps {
       zoom: defaultZoom,
       minZoom,
       maxZoom,
-      zoomControl: true,
+      zoomControl: false,
       preferCanvas: true
     });
 
+    L.control.zoom({ position: 'topright' }).addTo(this.anomalyMap);
+
     L.tileLayer(baseTileUrl, tileOptions).addTo(this.anomalyMap);
     this.anomalyLayer = L.layerGroup().addTo(this.anomalyMap);
+    this.roiLayerAnomaly = L.layerGroup().addTo(this.anomalyMap);
     this.anomalyLegend = this.createAnomalyLegend(this.anomalyMap);
     this.anomalyGridNotice = this.createGridNotice(this.anomalyMap);
 
@@ -327,7 +426,7 @@ class DashboardMaps {
       this._isSyncingMaps = false;
     });
 
-    // 4. Agregar Graticule Geodésico y Referencias Costeras.
+    // 4. Agregar Graticule Geodésico.
     // La retícula usa un pane propio por encima del relleno de anomalías y de
     // las isolíneas: así los ejes del mapa nunca se confunden con valores del
     // campo ni quedan ocultos por el ráster.
@@ -339,11 +438,26 @@ class DashboardMaps {
     });
     this.addGraticule(this.pressureMap);
     this.addGraticule(this.anomalyMap);
-    this.addGeographicReferences(this.pressureMap);
-    this.addGeographicReferences(this.anomalyMap);
 
-    // 5. Renderizar Polígono Fijo de la Caja Norpatagonia
-    this.renderPatagoniaBox();
+    // 5. Control de relleno de presión (preferencia persistida por el usuario)
+    this.initPressureFillToggle();
+
+    // 6. Herramienta de área seleccionable
+    this.initRoiTool();
+
+    // 6b. La tarjeta flotante acompaña a la caja al mover o redimensionar.
+    this.pressureMap.on('move zoom resize', () => this.positionRoiBadge());
+
+    // 7. El mapa ocupa toda la tarjeta: recalcular el tamaño tras el layout y
+    // en cada cambio de ventana para que Leaflet no conserve dimensiones viejas.
+    window.requestAnimationFrame(() => {
+      this.pressureMap.invalidateSize();
+      this.anomalyMap.invalidateSize();
+    });
+    window.addEventListener('resize', () => {
+      this.pressureMap.invalidateSize();
+      this.anomalyMap.invalidateSize();
+    });
   }
 
   createGridNotice(mapInstance) {
@@ -373,11 +487,20 @@ class DashboardMaps {
     return spatialGrid.lats.length >= 2 && spatialGrid.lons.length >= 2;
   }
 
+  /**
+   * Retícula geográfica con rótulos anclados al borde visible del mapa.
+   * Las líneas son geográficas y viven siempre en su meridiano o paralelo; los
+   * números se recolocan en cada movimiento para que nunca queden recortados
+   * por el borde del contenedor (el ancho del mapa cambia con el layout, el
+   * zoom y la ventana).
+   */
   addGraticule(mapInstance) {
+    // Retícula sólida y hairline: se lee como andamiaje geográfico y nunca se
+    // confunde con las isóbaras punteadas de baja presión que viven en el mapa.
     const graticuleStyle = {
-      color: 'rgba(226, 232, 240, 0.34)',
-      weight: 1.1,
-      dashArray: '4, 4',
+      color: 'rgba(203, 213, 225, 0.20)',
+      weight: 0.8,
+      dashArray: null,
       interactive: false,
       pane: 'graticulePane'
     };
@@ -385,82 +508,555 @@ class DashboardMaps {
     const lats = [-10, -20, -30, -40, -50];
     const lons = [-70, -80, -90, -100, -110, -120];
 
-    // Fila °W: latitud fija (0.2° al sur del borde norte del dominio, -10°S).
-    // Al igual que el eje °S, son marcadores geográficos y no se reposicionan
-    // nunca: se desplazan con el mapa sin saltos ni desincronización.
-    const LON_LABEL_LAT = -9;
-    // Columna °S desplazada al borde oeste para no chocar con "120°W" en la esquina.
-    const LAT_LABEL_LON = -127.0;
-
     lats.forEach(lat => {
       L.polyline([[lat, -130], [lat, -65]], graticuleStyle).addTo(mapInstance);
-      L.marker([lat, LAT_LABEL_LON], {
-        icon: L.divIcon({
-          className: 'graticule-label',
-          html: `${Math.abs(lat)}°S`,
-          iconSize: [46, 14],
-          iconAnchor: [23, 7]
-        }),
-        interactive: false,
-        pane: 'graticulePane'
-      }).addTo(mapInstance);
     });
-
     lons.forEach(lon => {
       L.polyline([[-10, lon], [-56, lon]], graticuleStyle).addTo(mapInstance);
-      L.marker([LON_LABEL_LAT, lon], {
-        icon: L.divIcon({
-          className: 'graticule-label',
-          html: `${Math.abs(lon)}°W`,
-          iconSize: [46, 14],
-          iconAnchor: [23, 7]
-        }),
-        interactive: false,
-        pane: 'graticulePane'
-      }).addTo(mapInstance);
+    });
+
+    const labelLayer = L.layerGroup().addTo(mapInstance);
+    // Distancia en píxeles desde los bordes donde se anclan los rótulos.
+    const LAT_LABEL_X = 26;
+    const LON_LABEL_Y = 9;
+    // Mantiene los rótulos de longitud separados del control de zoom (arriba a
+    // la derecha) y del borde del contenedor por ambos lados.
+    const LON_LABEL_MIN_X = 74;
+    const LON_LABEL_MAX_PAD = 70;
+    // Media caja del rótulo, usada para descartar superposiciones entre ejes.
+    const LABEL_HALF_W = 23;
+    const LABEL_HALF_H = 7;
+
+    const iconFor = (text) => L.divIcon({
+      className: 'graticule-label',
+      html: text,
+      iconSize: [46, 14],
+      iconAnchor: [23, 7]
+    });
+
+    const drawLabels = () => {
+      labelLayer.clearLayers();
+      const bounds = mapInstance.getBounds();
+      const size = mapInstance.getSize();
+      const lonMaxX = size.x - LON_LABEL_MAX_PAD;
+
+      // Cajas ya ocupadas: los rótulos de longitud se dibujan primero porque la
+      // fila superior del mapa es su lugar canónico.
+      const placed = [];
+      const collides = (rect) => placed.some((p) => !(
+        rect.x2 < p.x1 || rect.x1 > p.x2 || rect.y2 < p.y1 || rect.y1 > p.y2
+      ));
+
+      lons.forEach(lon => {
+        if (lon <= bounds.getWest() || lon >= bounds.getEast()) return;
+        const x = Math.min(
+          lonMaxX,
+          Math.max(
+            LON_LABEL_MIN_X,
+            mapInstance.latLngToContainerPoint([0, lon]).x
+          )
+        );
+        placed.push({
+          x1: x - LABEL_HALF_W,
+          x2: x + LABEL_HALF_W,
+          y1: LON_LABEL_Y - LABEL_HALF_H,
+          y2: LON_LABEL_Y + LABEL_HALF_H
+        });
+        const anchor = mapInstance.containerPointToLatLng([x, LON_LABEL_Y]);
+        L.marker(anchor, {
+          icon: iconFor(`${Math.abs(lon)}°W`),
+          interactive: false,
+          pane: 'graticulePane'
+        }).addTo(labelLayer);
+      });
+
+      lats.forEach(lat => {
+        if (lat >= bounds.getNorth() || lat <= bounds.getSouth()) return;
+        const y = mapInstance.latLngToContainerPoint([lat, 0]).y;
+        if (y < LABEL_HALF_H || y > size.y - LABEL_HALF_H) return;
+        const rect = {
+          x1: LAT_LABEL_X - LABEL_HALF_W,
+          x2: LAT_LABEL_X + LABEL_HALF_W,
+          y1: y - LABEL_HALF_H,
+          y2: y + LABEL_HALF_H
+        };
+        if (collides(rect)) return;
+        placed.push(rect);
+        const anchor = mapInstance.containerPointToLatLng([LAT_LABEL_X, y]);
+        L.marker(anchor, {
+          icon: iconFor(`${Math.abs(lat)}°S`),
+          interactive: false,
+          pane: 'graticulePane'
+        }).addTo(labelLayer);
+      });
+    };
+
+    mapInstance.on('moveend', drawLabels);
+    mapInstance.on('zoomend', drawLabels);
+    mapInstance.on('resize', drawLabels);
+    drawLabels();
+  }
+
+  /**
+   * Activa el modo de dibujo de área: el arrastre del mouse delimita el ROI.
+   * El rectángulo se dibuja en ambos mapas y se ajusta a la rejilla real.
+   */
+  initRoiTool() {
+    const toggle = document.getElementById('roiToggleBtn');
+    if (!toggle) return;
+
+    toggle.addEventListener('click', () => this.handleRoiToggleClick());
+
+    this.pressureMap.on('mousedown', (event) => this.onRoiMouseDown(event));
+    this.pressureMap.on('mousemove', (event) => this.onRoiMouseMove(event));
+    this.pressureMap.on('mouseup', (event) => this.onRoiMouseUp(event));
+    // Si el arrastre termina fuera del recuadro del mapa, el mapa no recibe el
+    // evento: se cierra el trazo a nivel de documento para no dejar la
+    // herramienta activa con un preview a medio dibujar.
+    document.addEventListener('mouseup', () => this.onRoiMouseUp());
+    this.updateRoiToggleState();
+  }
+
+  /**
+   * Comportamiento del botón "▣ Área":
+   * - si el dibujo está activo, lo cancela;
+   * - si hay un área vigente, la elimina sin entrar en modo dibujo;
+   * - si no hay área, habilita el dibujo de una nueva.
+   * Así nunca queda un área seleccionada sin forma de quitarla.
+   */
+  handleRoiToggleClick() {
+    if (this.roiToolActive) {
+      this.setRoiToolActive(false);
+      return;
+    }
+    if (this.roiBounds) {
+      this.clearRoiAndNotify();
+      return;
+    }
+    this.setRoiToolActive(true);
+  }
+
+  /**
+   * Refleja el estado del botón: activo al dibujar, "eliminar" cuando existe
+   * un área y "dibujar" cuando no hay ninguna.
+   */
+  updateRoiToggleState() {
+    const toggle = document.getElementById('roiToggleBtn');
+    if (!toggle) return;
+    toggle.classList.toggle('is-active', this.roiToolActive);
+    toggle.setAttribute('aria-pressed', String(this.roiToolActive));
+    if (this.roiToolActive) {
+      toggle.title = 'Cancelar el dibujo del área';
+    } else if (this.roiBounds) {
+      toggle.title = 'Eliminar el área seleccionada';
+    } else {
+      toggle.title = 'Dibujar un área de monitoreo sobre el mapa';
+    }
+  }
+
+  setRoiToolActive(active) {
+    this.roiToolActive = Boolean(active);
+    const container = this.pressureMap.getContainer();
+    if (container) container.classList.toggle('map-drawing', this.roiToolActive);
+
+    if (this.roiToolActive) {
+      this.pressureMap.dragging.disable();
+      this.pressureMap.doubleClickZoom.disable();
+    } else {
+      this.pressureMap.dragging.enable();
+      this.pressureMap.doubleClickZoom.enable();
+      this.removeRoiPreview();
+    }
+    this.updateRoiToggleState();
+  }
+
+  onRoiMouseDown(event) {
+    if (!this.roiToolActive) return;
+    // El origen del arrastre se fija DESPUÉS de limpiar el preview anterior:
+    // removeRoiPreview() también reinicia roiStart y, si se llamaba después de
+    // guardarlo, el arrastre quedaba sin punto de partida y el rectángulo se
+    // congelaba en 0° x 0° (la validación lo rechazaba siempre por pequeño).
+    this.removeRoiPreview();
+    this.roiStart = event.latlng;
+    this.roiPreview = L.rectangle([event.latlng, event.latlng], {
+      color: '#22d3ee',
+      weight: 2,
+      dashArray: '6, 4',
+      fillColor: '#22d3ee',
+      fillOpacity: 0.06,
+      interactive: false
+    }).addTo(this.pressureMap);
+  }
+
+  onRoiMouseMove(event) {
+    if (!this.roiToolActive || !this.roiPreview || !this.roiStart) return;
+    this.roiPreview.setBounds(L.latLngBounds(this.roiStart, event.latlng));
+  }
+
+  onRoiMouseUp() {
+    if (!this.roiToolActive || !this.roiPreview) return;
+    const drawn = this.roiPreview.getBounds();
+    this.removeRoiPreview();
+    this.setRoiToolActive(false);
+
+    // Sin rejilla real no hay nada que ajustar: se informa la causa verdadera
+    // en lugar de culpar a un área que el usuario quizá dibujó bien.
+    if (!this._pressureField) {
+      this.showRoiToast('Campo 2D no disponible para esta fecha/modelo.');
+      return;
+    }
+
+    const snapped = this.snapRoiBounds(drawn);
+    if (!snapped) {
+      this.showRoiToast(
+        'Selección demasiado pequeña: mínimo 1° × 1° (al menos 2 × 2 celdas).'
+      );
+      return;
+    }
+    this.setRoiBounds(snapped, { notify: true });
+  }
+
+  removeRoiPreview() {
+    if (this.roiPreview) {
+      this.pressureMap.removeLayer(this.roiPreview);
+      this.roiPreview = null;
+    }
+    // Reinicia también el origen: quien cree un preview debe fijarlo después
+    // de llamar a este método (ver onRoiMouseDown).
+    this.roiStart = null;
+  }
+
+  /**
+   * Ajusta los bordes dibujados a centros de celda reales de la rejilla activa.
+   * Devuelve null si no alcanza el mínimo de 1° o si no hay 2x2 celdas.
+   */
+  snapRoiBounds(bounds) {
+    const field = this._pressureField;
+    if (!field || !bounds) return null;
+
+    const south = bounds.getSouth();
+    const north = bounds.getNorth();
+    const west = bounds.getWest();
+    const east = bounds.getEast();
+
+    const latsIn = field.lats.filter((v) => v >= south - 1e-9 && v <= north + 1e-9);
+    const lonsIn = field.lons.filter((v) => v >= west - 1e-9 && v <= east + 1e-9);
+    if (latsIn.length < 2 || lonsIn.length < 2) return null;
+
+    const s = Math.min(...latsIn);
+    const n = Math.max(...latsIn);
+    const w = Math.min(...lonsIn);
+    const e = Math.max(...lonsIn);
+
+    const minSpan = typeof ROI_MIN_SPAN_DEG === 'number' ? ROI_MIN_SPAN_DEG : 1.0;
+    if (n - s < minSpan - 1e-9 || e - w < minSpan - 1e-9) return null;
+
+    return { south: s, west: w, north: n, east: e };
+  }
+
+  /**
+   * Dibuja el ROI en ambos mapas y avisa al panel si corresponde.
+   */
+  setRoiBounds(bounds, options = {}) {
+    const notify = options.notify !== false;
+    if (!bounds) {
+      this.clearRoi();
+      return;
+    }
+    this.roiBounds = { ...bounds };
+    // Una caja nueva vuelve a colocar la tarjeta junto al área.
+    this._roiBadgePinned = false;
+    this.drawRoiRectangle(this.roiLayer, bounds, '#22d3ee');
+    this.drawRoiRectangle(this.roiLayerAnomaly, bounds, '#22d3ee');
+    this.updateRoiToggleState();
+    if (notify && typeof this.onRoiChange === 'function') {
+      this.onRoiChange({ ...bounds });
+    }
+  }
+
+  drawRoiRectangle(layer, bounds, color) {
+    if (!layer) return;
+    layer.clearLayers();
+    L.rectangle(
+      [[bounds.south, bounds.west], [bounds.north, bounds.east]],
+      {
+        color,
+        weight: 2,
+        dashArray: '6, 4',
+        fillColor: color,
+        fillOpacity: 0.06,
+        interactive: false
+      }
+    ).addTo(layer);
+  }
+
+  clearRoi() {
+    this.roiBounds = null;
+    this._roiBadgePinned = false;
+    if (this.roiLayer) this.roiLayer.clearLayers();
+    if (this.roiLayerAnomaly) this.roiLayerAnomaly.clearLayers();
+    this.hideRoiBadge();
+    this.updateRoiToggleState();
+  }
+
+  /**
+   * Elimina el área vigente y avisa al panel para que borre también su estado
+   * (hash, localStorage y métricas). Se usa desde el botón "▣ Área".
+   */
+  clearRoiAndNotify() {
+    this.clearRoi();
+    if (typeof this.onRoiChange === 'function') {
+      this.onRoiChange(null);
+    }
+  }
+
+  getRoiField() {
+    if (!this._pressureField) return null;
+    return {
+      lats: this._pressureField.lats,
+      lons: this._pressureField.lons,
+      grid: this._pressureField.grid,
+      date: this.currentDate,
+      modelId: this.currentModelId
+    };
+  }
+
+  showRoiToast(message) {
+    const container = this.pressureMap.getContainer();
+    if (!container) return;
+    let toast = container.querySelector('.roi-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.className = 'roi-toast';
+      container.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.classList.add('is-visible');
+    window.clearTimeout(this._roiToastTimer);
+    this._roiToastTimer = window.setTimeout(() => {
+      toast.classList.remove('is-visible');
+    }, 2800);
+  }
+
+  /**
+   * Crea (una sola vez) la tarjeta flotante del área seleccionada.
+   * Vive dentro del contenedor de Leaflet para poder anclarse a la caja y
+   * moverse con el mapa sin afectar el layout de la página.
+   */
+  ensureRoiBadge() {
+    if (this._roiBadge) return this._roiBadge;
+    const container = this.pressureMap.getContainer();
+    if (!container) return null;
+    const card = document.createElement('div');
+    card.className = 'roi-badge';
+    card.hidden = true;
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', 'Resumen del área de monitoreo');
+    // La tarjeta no debe iniciar un arrastre del mapa ni el dibujo del área.
+    L.DomEvent.disableClickPropagation(card);
+    L.DomEvent.disableScrollPropagation(card);
+    this.enableRoiBadgeDrag(card);
+    container.appendChild(card);
+    this._roiBadge = card;
+    return card;
+  }
+
+  /**
+   * Permite arrastrar la tarjeta con el mouse. Al moverla queda fijada: deja
+   * de recalcularse respecto de la caja en cada zoom o desplazamiento, que es
+   * lo que provocaba que volviera a tapar el mapa.
+   */
+  enableRoiBadgeDrag(card) {
+    const LIMITE = 6;
+
+    const mover = (clientX, clientY, origen) => {
+      const size = this.pressureMap.getSize();
+      const maxLeft = Math.max(LIMITE, size.x - card.offsetWidth - LIMITE);
+      const maxTop = Math.max(LIMITE, size.y - card.offsetHeight - LIMITE);
+      const left = Math.max(
+        LIMITE, Math.min(origen.left + (clientX - origen.x), maxLeft)
+      );
+      const top = Math.max(
+        LIMITE, Math.min(origen.top + (clientY - origen.y), maxTop)
+      );
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+    };
+
+    card.addEventListener('pointerdown', (event) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      const target = event.target;
+      // El enlace "detalle" debe seguir siendo clicable, no arrastrable.
+      if (target && typeof target.closest === 'function' && target.closest('a')) {
+        return;
+      }
+
+      const origen = {
+        x: event.clientX,
+        y: event.clientY,
+        left: parseFloat(card.style.left) || LIMITE,
+        top: parseFloat(card.style.top) || LIMITE
+      };
+      let movido = false;
+      event.preventDefault();
+      event.stopPropagation();
+
+      const onMove = (moveEvent) => {
+        // Un clic sin arrastre no debe fijar la tarjeta; se fija al mover.
+        if (!movido) {
+          const dx = Math.abs(moveEvent.clientX - origen.x);
+          const dy = Math.abs(moveEvent.clientY - origen.y);
+          if (dx < 3 && dy < 3) return;
+          movido = true;
+          this._roiBadgePinned = true;
+          card.classList.add('is-dragging');
+        }
+        mover(moveEvent.clientX, moveEvent.clientY, origen);
+        moveEvent.preventDefault();
+      };
+      const onEnd = () => {
+        card.classList.remove('is-dragging');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
     });
   }
 
-  addGeographicReferences(mapInstance) {
-    const refPoints = [
-      { name: 'Valparaíso', lat: -33.04, lon: -71.62 },
-      { name: 'Antofagasta', lat: -23.65, lon: -70.40 },
-      { name: 'Pto. Montt', lat: -41.47, lon: -72.94 },
-      { name: 'Punta Arenas', lat: -53.16, lon: -70.91 },
-      { name: 'I. de Pascua', lat: -27.11, lon: -109.35 },
-      { name: 'I. Robinson Crusoe', lat: -33.64, lon: -78.83 }
-    ];
-
-    refPoints.forEach(p => {
-      L.circleMarker([p.lat, p.lon], {
-        radius: 3.5,
-        color: '#60a5fa',
-        fillColor: '#38bdf8',
-        fillOpacity: 0.8,
-        weight: 1.5,
-        interactive: true
-      })
-        .bindTooltip(`📍 ${p.name}`, { permanent: false, direction: 'right', className: 'ref-point-tooltip' })
-        .addTo(mapInstance);
-    });
+  /**
+   * Pinta el resumen compacto junto a la caja. Con ``null`` la oculta.
+   */
+  renderRoiBadge(resumen) {
+    const card = this.ensureRoiBadge();
+    if (!card) return;
+    if (!resumen || !this.roiBounds) {
+      this.hideRoiBadge();
+      return;
+    }
+    this._roiBadgeStats = resumen;
+    const gfs = resumen.gfs ? '<span class="roi-badge-gfs">GFS</span>' : '';
+    card.innerHTML = `
+      <div class="roi-badge-head">
+        <span class="roi-badge-grip" aria-hidden="true">⠿</span>
+        <span class="roi-badge-title">Área</span>
+        <span class="roi-badge-extent">${resumen.extent}</span>${gfs}
+      </div>
+      <dl class="roi-badge-rows">
+        <div class="roi-badge-row"><dt>Presión media</dt><dd>${resumen.mean}</dd></div>
+        <div class="roi-badge-row"><dt>ΔP océano</dt><dd>${resumen.delta}</dd></div>
+        <div class="roi-badge-row"><dt>Área ≥ 1020</dt><dd>${resumen.coverage}</dd></div>
+        <div class="roi-badge-row"><dt>Anomalía WMO</dt><dd>${resumen.anomaly}</dd></div>
+      </dl>
+      <p class="roi-badge-foot">${resumen.foot} ·
+        <a class="roi-badge-link" href="#roiSection">detalle</a></p>
+    `;
+    const link = card.querySelector('.roi-badge-link');
+    if (link) {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        const section = document.getElementById('roiSection');
+        if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+    card.hidden = false;
+    this.positionRoiBadge();
   }
 
-  renderPatagoniaBox() {
-    this.patagoniaBoxLayer.clearLayers();
-    // Caja Norpatagonia: [-45°S, -41°S] x [-78°W, -72°W]
-    const bounds = [[-45.0, -78.0], [-41.0, -72.0]];
-    L.rectangle(bounds, {
-      color: '#c084fc',
-      weight: 1.8,
-      dashArray: '5, 5',
-      fillColor: '#a855f7',
-      fillOpacity: 0.08
-    })
-      .bindTooltip(`<b>Caja Norpatagonia</b><br>[-45°S a -41°S, -78°W a -72°W]<br><small>Monitoreo de Bloqueos y Cuñas en Fiordos</small>`, {
-        sticky: true,
-        direction: 'top'
-      })
-      .addTo(this.patagoniaBoxLayer);
+  /**
+   * Ancla la tarjeta FUERA de la caja seleccionada, junto a una de sus
+   * esquinas: primero a la derecha del borde este, luego a la izquierda, y si
+   * no hay espacio, encima o debajo. Solo si la caja ocupa todo el mapa se
+   * acepta el borde con menor superposición, porque no existe hueco libre.
+   */
+  positionRoiBadge() {
+    const card = this._roiBadge;
+    if (!card || card.hidden || !this.roiBounds) return;
+    const map = this.pressureMap;
+    const size = map.getSize();
+    const margin = 6;
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    const maxLeft = Math.max(margin, size.x - width - margin);
+    const maxTop = Math.max(margin, size.y - height - margin);
+
+    // Posición fijada por el usuario: no se recalcula respecto de la caja.
+    if (this._roiBadgePinned) {
+      const left = Math.max(
+        margin, Math.min(parseFloat(card.style.left) || margin, maxLeft)
+      );
+      const top = Math.max(
+        margin, Math.min(parseFloat(card.style.top) || margin, maxTop)
+      );
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+      card.style.visibility = 'visible';
+      return;
+    }
+
+    const geobox = L.latLngBounds(
+      [this.roiBounds.south, this.roiBounds.west],
+      [this.roiBounds.north, this.roiBounds.east]
+    );
+    if (!map.getBounds().intersects(geobox)) {
+      card.style.visibility = 'hidden';
+      return;
+    }
+    card.style.visibility = 'visible';
+
+    const nw = map.latLngToContainerPoint([
+      this.roiBounds.north, this.roiBounds.west
+    ]);
+    const se = map.latLngToContainerPoint([
+      this.roiBounds.south, this.roiBounds.east
+    ]);
+    const caja = {
+      left: Math.min(nw.x, se.x),
+      right: Math.max(nw.x, se.x),
+      top: Math.min(nw.y, se.y),
+      bottom: Math.max(nw.y, se.y)
+    };
+
+    const gap = 6;
+
+    // Candidatos en orden de preferencia: todos quedan fuera de la caja.
+    const candidatos = [
+      { left: caja.right + gap, top: caja.top },                    // esquina NE, a la derecha
+      { left: caja.left - width - gap, top: caja.top },             // esquina NW, a la izquierda
+      { left: caja.right - width, top: caja.top - height - gap },   // esquina NE, encima
+      { left: caja.left, top: caja.top - height - gap },            // esquina NW, encima
+      { left: caja.right - width, top: caja.bottom + gap },         // esquina SE, debajo
+      { left: caja.left, top: caja.bottom + gap },                  // esquina SW, debajo
+      { left: caja.right + gap, top: caja.bottom - height },        // esquina SE, a la derecha
+      { left: caja.left - width - gap, top: caja.bottom - height }  // esquina SW, a la izquierda
+    ].map((p) => ({
+      left: Math.max(margin, Math.min(p.left, maxLeft)),
+      top: Math.max(margin, Math.min(p.top, maxTop))
+    }));
+
+    const solape = (p) => {
+      const ancho = Math.min(p.left + width, caja.right) - Math.max(p.left, caja.left);
+      const alto = Math.min(p.top + height, caja.bottom) - Math.max(p.top, caja.top);
+      return Math.max(0, ancho) * Math.max(0, alto);
+    };
+
+    const sinSolape = candidatos.find((p) => solape(p) === 0);
+    const elegido = sinSolape || candidatos.reduce(
+      (mejor, p) => (solape(p) < solape(mejor) ? p : mejor)
+    );
+
+    card.style.left = `${Math.round(elegido.left)}px`;
+    card.style.top = `${Math.round(elegido.top)}px`;
+  }
+
+  hideRoiBadge() {
+    this._roiBadgeStats = null;
+    if (this._roiBadge) {
+      this._roiBadge.hidden = true;
+      this._roiBadge.innerHTML = '';
+    }
   }
 
   /**
@@ -570,6 +1166,14 @@ class DashboardMaps {
       : null;
     this.setGridNotice(this.pressureGridNotice, !hasValidGrid);
 
+    // Relleno de presión y su colorbar: solo con rejilla real del día y si el
+    // usuario no los ha ocultado desde la cabecera de la tarjeta.
+    this._pressureField = field;
+    this.renderPressureFill();
+    this.setPressureLegend(hasValidGrid && this.showPressureFill);
+    const fillToggle = document.getElementById('pressureFillToggle');
+    if (fillToggle) fillToggle.disabled = !hasValidGrid;
+
     // Niveles sinópticos completos cada 4 hPa (incluye bloqueos extremos >= 1032..1044 hPa)
     const isobarConfig = [
       { p: 1044, color: '#dc2626', weight: 2.2, dash: null, highlight: false },
@@ -583,6 +1187,10 @@ class DashboardMaps {
       { p: 1012, color: '#475569', weight: 1.1, dash: '3, 4', highlight: false },
       { p: 1008, color: '#334155', weight: 1.0, dash: '2, 4', highlight: false }
     ];
+
+    // Control de colisión de etiquetas: evita que los números de isóbaras
+    // vecinas se encimen cuando el campo está comprimido.
+    const placedLabels = [];
 
     isobarConfig.forEach(iso => {
       if (!field) return;
@@ -607,31 +1215,38 @@ class DashboardMaps {
         polylineObj.addTo(this.isobarLayer);
 
         if (poly.length > 8) {
-          const midPt = poly[Math.floor(poly.length * 0.35)];
-          L.marker(midPt, {
-            icon: L.divIcon({
-              className: iso.highlight ? 'isobar-label-inline highlighted-1020' : 'isobar-label-inline',
-              html: `${iso.p}`,
-              iconSize: [30, 14],
-              iconAnchor: [15, 7]
-            }),
-            interactive: false
-          }).addTo(this.isobarLayer);
+          const labelClass = iso.highlight
+            ? 'isobar-label-inline highlighted-1020'
+            : 'isobar-label-inline';
+
+          // Se prueba otra posición a lo largo de la isolínea antes de omitir
+          // la etiqueta, priorizando que nunca se superpongan dos números.
+          let labelPoint = null;
+          for (const fraction of [0.35, 0.65, 0.15, 0.5]) {
+            const candidate = poly[Math.floor(poly.length * fraction)];
+            const point = this.pressureMap.latLngToContainerPoint(candidate);
+            const collides = placedLabels.some((placed) => point.distanceTo(placed) < 34);
+            if (!collides) {
+              labelPoint = { latlng: candidate, point };
+              break;
+            }
+          }
+
+          if (labelPoint) {
+            placedLabels.push(labelPoint.point);
+            L.marker(labelPoint.latlng, {
+              icon: L.divIcon({
+                className: labelClass,
+                html: `${iso.p}`,
+                iconSize: [30, 14],
+                iconAnchor: [15, 7]
+              }),
+              interactive: false
+            }).addTo(this.isobarLayer);
+          }
         }
       });
     });
-
-    // 5. Actualizar badge de coordenadas en cabecera del mapa
-    const badge = document.getElementById('mapCenterCoordBadge');
-    if (badge) {
-      const datePrefix = dateStr ? `[${dateStr}] ` : '';
-      const forecastLabel = isForecast ? '📡 GFS: ' : 'Par Dinámico: ';
-      if (hasCore && hasCentroid) {
-        badge.textContent = `${datePrefix}${forecastLabel}Núcleo ${Math.abs(coreLat).toFixed(1)}°S, ${Math.abs(coreLon).toFixed(1)}°W | Cent: ${Math.abs(cLat).toFixed(1)}°S, ${Math.abs(cLon).toFixed(1)}°W`;
-      } else {
-        badge.textContent = `${datePrefix}${forecastLabel}N/D`;
-      }
-    }
   }
 
   /**
@@ -702,14 +1317,125 @@ class DashboardMaps {
   }
 
   /**
-   * Construye el ráster del campo de anomalías como data URL y calcula sus
-   * límites geográficos. Los bordes del ráster se extienden medio paso de celda
-   * para que los centros de píxel coincidan con los centros de celda.
-   * Las celdas nulas (continente) quedan transparentes.
+   * Colorbar del campo de presión superficial. Una sola rampa continua con
+   * cuatro marcas equidistantes (20 hPa cada una sobre la escala 980-1040);
+   * la marca de 1020 hPa va en dorado por ser la isóbara crítica.
    */
-  buildAnomalyRaster(anomaly, lats, lons, scale) {
-    const rows = anomaly.length;
-    const cols = Array.isArray(anomaly[0]) ? anomaly[0].length : 0;
+  createPressureLegend(mapInstance) {
+    const control = L.control({ position: 'bottomright' });
+    control.onAdd = () => {
+      const div = L.DomUtil.create('div', 'map-colorbar-legend');
+      div.hidden = true;
+      div.innerHTML = `
+        <div class="colorbar-title">Presión superficial (hPa)</div>
+        <div class="colorbar-bar colorbar-bins"></div>
+        <div class="colorbar-labels colorbar-labels--pressure">
+          <span>${PRESSURE_SCALE_MIN}</span>
+          <span>${PRESSURE_SCALE_MIN + 20}</span>
+          <span class="colorbar-tick-critical">1020</span>
+          <span>${PRESSURE_SCALE_MAX}</span>
+        </div>
+        <div class="colorbar-caption">Bandas de 4 hPa · 1020 en dorado</div>
+      `;
+      L.DomEvent.disableClickPropagation(div);
+      L.DomEvent.disableScrollPropagation(div);
+      return div;
+    };
+    control.addTo(mapInstance);
+    return control;
+  }
+
+  /**
+   * Muestra u oculta la colorbar de presión y construye sus swatches una sola
+   * vez. La barra va a opacidad plena (es una referencia, no una capa) mientras
+   * el relleno del mapa conserva su transparencia.
+   */
+  setPressureLegend(visible) {
+    if (!this.pressureLegend) return;
+    const container = this.pressureLegend.getContainer();
+    if (!container) return;
+
+    container.hidden = !visible;
+    if (!visible) return;
+
+    const bar = container.querySelector('.colorbar-bar');
+    if (bar && bar.childElementCount !== PRESSURE_BIN_COUNT) {
+      bar.innerHTML = '';
+      PRESSURE_BIN_STYLES.forEach((style) => {
+        const segment = document.createElement('span');
+        segment.style.background = `rgb(${style.rgb[0]}, ${style.rgb[1]}, ${style.rgb[2]})`;
+        bar.appendChild(segment);
+      });
+    }
+  }
+
+  /**
+   * Dibuja o retira el relleno de presión según la preferencia activa y el
+   * último campo válido recibido. El ráster se regenera solo al cambiar de
+   * fecha o modelo, nunca al pulsar el interruptor.
+   */
+  renderPressureFill() {
+    if (!this.pressureFillLayer) return;
+    this.pressureFillLayer.clearLayers();
+    this._pressureFillOverlay = null;
+
+    if (!this.showPressureFill || !this._pressureField) return;
+    const { lats, lons, grid } = this._pressureField;
+    const raster = this.buildPressureRaster(grid, lats, lons);
+    if (!raster) return;
+
+    this._pressureFillOverlay = L.imageOverlay(raster.dataUrl, raster.bounds, {
+      opacity: 1,
+      interactive: false,
+      className: 'pressure-raster-overlay'
+    }).addTo(this.pressureFillLayer);
+  }
+
+  /**
+   * Conecta el botón de la cabecera con el relleno y persiste la preferencia.
+   * Sin rejilla disponible el control queda deshabilitado en updatePressureMap.
+   */
+  initPressureFillToggle() {
+    const toggle = document.getElementById('pressureFillToggle');
+    if (!toggle) return;
+
+    try {
+      const stored = window.localStorage.getItem('apsPressureFill');
+      this.showPressureFill = stored === null ? true : stored === '1';
+    } catch (_error) {
+      this.showPressureFill = true;
+    }
+
+    const sync = () => {
+      toggle.classList.toggle('is-active', this.showPressureFill);
+      toggle.setAttribute('aria-pressed', String(this.showPressureFill));
+      toggle.textContent = this.showPressureFill ? '▦ Relleno' : '◻ Isóbaras';
+    };
+    sync();
+
+    toggle.addEventListener('click', () => {
+      this.showPressureFill = !this.showPressureFill;
+      try {
+        window.localStorage.setItem('apsPressureFill', this.showPressureFill ? '1' : '0');
+      } catch (_error) {
+        // Navegación privada: la preferencia vive solo en memoria.
+      }
+      sync();
+      this.renderPressureFill();
+      this.setPressureLegend(this.showPressureFill && !!this._pressureField);
+    });
+  }
+
+  /**
+   * Construye el ráster de un campo escalar como data URL y calcula sus límites
+   * geográficos. Los bordes se extienden medio paso de celda para que los
+   * centros de píxel coincidan con los centros de celda; las celdas nulas
+   * (continente) quedan transparentes.
+   * `classify(valor)` devuelve { rgb, alpha } para cada celda o null para omitirla.
+   */
+  buildBandedRaster(field, lats, lons, classify) {
+    const rows = field.length;
+    const cols = Array.isArray(field[0]) ? field[0].length : 0;
     if (rows < 2 || cols < 2 || lats.length !== rows || lons.length !== cols) {
       return null;
     }
@@ -721,7 +1447,7 @@ class DashboardMaps {
     const valueAt = (row, col) => {
       const srcRow = descending ? row : rows - 1 - row;
       const srcCol = lonsAscending ? col : cols - 1 - col;
-      const value = anomaly[srcRow][srcCol];
+      const value = field[srcRow][srcCol];
       return (typeof value === 'number' && Number.isFinite(value)) ? value : null;
     };
 
@@ -775,16 +1501,13 @@ class DashboardMaps {
         }
 
         const value = sum / weight;
-        const binIndex = Math.max(
-          0,
-          Math.min(
-            ANOMALY_BIN_COUNT - 1,
-            Math.floor((value + scale) / ANOMALY_BIN_HPA)
-          )
-        );
-        const style = ANOMALY_BIN_STYLES[binIndex];
+        const style = classify(value);
+        if (!style) {
+          data[offset + 3] = 0;
+          continue;
+        }
         // Desvanecer únicamente en bordes costeros para no sangrar color sobre
-        // el continente; la opacidad por clase ya distingue las bandas débiles.
+        // el continente; la opacidad de cada clase la define quien clasifica.
         const alpha = style.alpha * Math.min(1, weight);
 
         data[offset] = style.rgb[0];
@@ -810,6 +1533,41 @@ class DashboardMaps {
         [latMax + dLat / 2, lonMax + dLon / 2]
       ]
     };
+  }
+
+  /**
+   * Ráster del campo de anomalías espaciales: clases discretas de 4 hPa
+   * centradas en cero, con las bandas débiles atenuadas.
+   */
+  buildAnomalyRaster(anomaly, lats, lons, scale) {
+    return this.buildBandedRaster(anomaly, lats, lons, (value) => {
+      const binIndex = Math.max(
+        0,
+        Math.min(
+          ANOMALY_BIN_COUNT - 1,
+          Math.floor((value + scale) / ANOMALY_BIN_HPA)
+        )
+      );
+      return ANOMALY_BIN_STYLES[binIndex];
+    });
+  }
+
+  /**
+   * Ráster del campo de presión superficial: clases discretas de 4 hPa en la
+   * escala absoluta 980-1040 hPa. Los extremos se saturan en la clase extrema
+   * en lugar de descartarse, para no dejar huecos sin dato.
+   */
+  buildPressureRaster(slp, lats, lons) {
+    return this.buildBandedRaster(slp, lats, lons, (value) => {
+      const binIndex = Math.max(
+        0,
+        Math.min(
+          PRESSURE_BIN_COUNT - 1,
+          Math.floor((value - PRESSURE_SCALE_MIN) / PRESSURE_BIN_HPA)
+        )
+      );
+      return PRESSURE_BIN_STYLES[binIndex];
+    });
   }
 
   /**
