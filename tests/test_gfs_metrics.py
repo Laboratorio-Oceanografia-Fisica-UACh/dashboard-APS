@@ -108,6 +108,41 @@ class TestGFSMetrics(unittest.TestCase):
         self.assertLess(abs(metrics["lon_core"] - true_lon), 0.02)
         self.assertLess(abs(metrics["p_max_fit"] - true_pmax), 0.05)
 
+    def test_cycle_selector_skips_incomplete_cycle_without_f168(self):
+        """get_latest_gfs_cycle debe ignorar un ciclo sin f168 y retroceder al completo."""
+        from unittest.mock import patch, MagicMock
+        from pipeline.download_gfs_forecast import get_latest_gfs_cycle
+
+        def fake_get(url, timeout=60, retries=1):
+            resp = MagicMock()
+            if "prod/" in url:
+                resp.text = 'href="gfs.20261205/" href="gfs.20261206/"'
+                return resp
+            if "gfs.20261206%2F12" in url:
+                resp.text = "gfs.t12z.pgrb2.0p25.f000"  # Falta f168
+                return resp
+            if "gfs.20261206%2F06" in url:
+                resp.text = "gfs.t06z.pgrb2.0p25.f168"  # Completo
+                return resp
+            return None
+
+        with patch("pipeline.download_gfs_forecast._request_with_retries", side_effect=fake_get):
+            date_str, cycle_str = get_latest_gfs_cycle()
+        self.assertEqual((date_str, cycle_str), ("20261206", "06"))
+
+    def test_strict_failure_leaves_no_partial_grids(self):
+        """Si --strict falla en un paso, no debe llamar a export_grid_document."""
+        import tempfile
+        from unittest.mock import patch
+        from pipeline.download_gfs_forecast import fetch_gfs_forecast_steps
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch("pipeline.download_gfs_forecast._download_step", return_value=False), \
+                 patch("pipeline.download_gfs_forecast.export_grid_document") as mock_export:
+                with self.assertRaises(RuntimeError):
+                    fetch_gfs_forecast_steps("20261206", "06", tmpdir, land_union=None, strict=True)
+                mock_export.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

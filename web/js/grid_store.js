@@ -1,8 +1,9 @@
 /**
  * grid_store.js
- * Carga diferida, validación y caché en memoria de campos 2D reales.
+ * Carga diferida, validación, decodificación uint16le_b64_v1 y caché en memoria
+ * de campos 2D reales.
  * Contrato: un documento por model_id/fecha + manifiesto en data/grids/manifest.json.
- * Soporta documentos individuales y, a futuro, lotes mensuales con arreglo `grids`.
+ * Soporta documentos compactos (uint16le_b64_v1), matriciales legados y lotes mensuales.
  * Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)
  */
 
@@ -92,7 +93,98 @@ class GridStore {
   }
 
   /**
-   * Normaliza un documento individual o un lote mensual futuro.
+   * Decodifica una cadena Base64 uint16 little-endian a matriz rows x cols de presiones (hPa).
+   * Celdas iguales a nodata (65535) se devuelven como null.
+   */
+  decodeSlpB64(b64, rows, cols, scale = 0.01, offset = 900.0, nodata = 65535) {
+    if (
+      typeof b64 !== 'string' ||
+      b64.length === 0 ||
+      typeof scale !== 'number' ||
+      !Number.isFinite(scale) ||
+      scale <= 0 ||
+      typeof offset !== 'number' ||
+      !Number.isFinite(offset) ||
+      !Number.isInteger(nodata) ||
+      nodata < 0 ||
+      nodata > 65535
+    ) {
+      return null;
+    }
+
+    let binary;
+    try {
+      binary = atob(b64);
+    } catch (_error) {
+      return null;
+    }
+
+    const expectedBytes = rows * cols * 2;
+    if (binary.length !== expectedBytes) return null;
+
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const view = new DataView(bytes.buffer);
+    const slp = new Array(rows);
+    let idx = 0;
+    for (let r = 0; r < rows; r += 1) {
+      const row = new Array(cols);
+      for (let c = 0; c < cols; c += 1) {
+        const code = view.getUint16(idx * 2, true);
+        idx += 1;
+        row[c] = code === nodata
+          ? null
+          : Math.round((offset + code * scale) * 100) / 100;
+      }
+      slp[r] = row;
+    }
+    return slp;
+  }
+
+  /**
+   * Deriva de forma determinista la anomalía espacial respecto a la media oceánica
+   * del dominio activo (P - mean(P_oceano)).
+   */
+  computeSpatialAnomaly(slp) {
+    if (!Array.isArray(slp) || slp.length === 0) return null;
+    let sum = 0;
+    let count = 0;
+
+    for (let r = 0; r < slp.length; r += 1) {
+      const row = slp[r];
+      if (!Array.isArray(row)) return null;
+      for (let c = 0; c < row.length; c += 1) {
+        const val = row[c];
+        if (val !== null && typeof val === 'number' && Number.isFinite(val)) {
+          sum += val;
+          count += 1;
+        }
+      }
+    }
+
+    if (count === 0) return null;
+    const mean = sum / count;
+    const anomaly = new Array(slp.length);
+
+    for (let r = 0; r < slp.length; r += 1) {
+      const srcRow = slp[r];
+      const dstRow = new Array(srcRow.length);
+      for (let c = 0; c < srcRow.length; c += 1) {
+        const val = srcRow[c];
+        dstRow[c] = (val !== null && typeof val === 'number' && Number.isFinite(val))
+          ? Math.round((val - mean) * 100) / 100
+          : null;
+      }
+      anomaly[r] = dstRow;
+    }
+    return anomaly;
+  }
+
+  /**
+   * Normaliza un documento compacto, matricial legado o lote mensual futuro.
    * Rechaza cualquier rejilla cuyo model_id/date no coincida con lo solicitado.
    */
   normalize(document, modelId, date) {
@@ -106,23 +198,42 @@ class GridStore {
     }
     if (!source || typeof source !== 'object') return null;
     if (source.model_id !== modelId || source.date !== date) return null;
-
-    const slp = source.slp || source.current_slp;
-    const anomaly = source.anomaly || source.current_anomaly || null;
     if (!Array.isArray(source.lats) || !Array.isArray(source.lons)) return null;
-    if (!Array.isArray(slp)) return null;
 
     const rows = source.lats.length;
     const cols = source.lons.length;
-    if (rows < 2 || cols < 2 || slp.length !== rows) return null;
+    if (rows < 2 || cols < 2) return null;
 
-    for (const row of slp) {
-      if (!Array.isArray(row) || row.length !== cols) return null;
+    let slp = null;
+    if (source.slp_encoding === 'uint16le_b64_v1' || typeof source.slp_b64 === 'string') {
+      if (source.slp_encoding !== 'uint16le_b64_v1' || typeof source.slp_b64 !== 'string') {
+        return null;
+      }
+      const scale = source.slp_scale !== undefined ? source.slp_scale : 0.01;
+      const offset = source.slp_offset !== undefined ? source.slp_offset : 900.0;
+      const nodata = source.slp_nodata !== undefined ? source.slp_nodata : 65535;
+      slp = this.decodeSlpB64(source.slp_b64, rows, cols, scale, offset, nodata);
+      if (!slp) return null;
+    } else {
+      slp = source.slp || source.current_slp;
+      if (!Array.isArray(slp) || slp.length !== rows) return null;
+      for (const row of slp) {
+        if (!Array.isArray(row) || row.length !== cols) return null;
+      }
     }
+
+    let anomaly = source.anomaly || source.current_anomaly || null;
+    let anomalyReference = source.anomaly_reference || null;
     if (anomaly !== null) {
       if (!Array.isArray(anomaly) || anomaly.length !== rows) return null;
       for (const row of anomaly) {
         if (!Array.isArray(row) || row.length !== cols) return null;
+      }
+    } else {
+      anomaly = this.computeSpatialAnomaly(slp);
+      if (!anomaly) return null;
+      if (!anomalyReference) {
+        anomalyReference = 'domain_spatial_mean_client';
       }
     }
 
@@ -130,7 +241,7 @@ class GridStore {
       model_id: modelId,
       date,
       forecast_hour: Number.isInteger(source.forecast_hour) ? source.forecast_hour : null,
-      anomaly_reference: source.anomaly_reference || null,
+      anomaly_reference: anomalyReference,
       lats: source.lats,
       lons: source.lons,
       slp,

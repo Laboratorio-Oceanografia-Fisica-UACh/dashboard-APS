@@ -94,6 +94,20 @@ jobs:
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Verificar manifiesto 2D y límite de 1 GB de GitHub Pages
+        run: |
+          set -euo pipefail
+          if [ ! -f web/data/grids/manifest.json ]; then
+            echo "::error::Falta web/data/grids/manifest.json; se aborta el despliegue para evitar mapas vacíos."
+            exit 1
+          fi
+          BYTES=$(du -sb web | cut -f1)
+          echo "Tamaño total de web/: ${BYTES} bytes ($(awk "BEGIN {printf \"%.2f\", ${BYTES}/1048576}") MiB)"
+          if [ "$BYTES" -ge 1000000000 ]; then
+            echo "::error::El sitio web/ (${BYTES} bytes) alcanza o supera el límite duro de 1 GB de GitHub Pages."
+            exit 1
+          fi
+
       - name: Subir artefacto web
         uses: actions/upload-pages-artifact@v3
         with:

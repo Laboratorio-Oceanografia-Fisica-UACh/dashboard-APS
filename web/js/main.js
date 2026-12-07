@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Configurar modelos en el selector
     modelSelector.setModels(rawData.models);
     chartsInstance.setData(rawData.models);
+    chartsInstance.setDomain(rawData.metadata && rawData.metadata.domain);
 
     // Extraer lista temporal unificada de fechas para el timeline
     initTimelineDates();

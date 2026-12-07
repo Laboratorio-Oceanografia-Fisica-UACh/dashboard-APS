@@ -104,8 +104,16 @@ def generate_ocean_mask_10m(lats: np.ndarray, lons: np.ndarray, land_union=None)
         ocean_mask = ~is_land.reshape(lat_grid.shape)
     else:
         # Fallback de seguridad si no hay shapefile
-        ref_lats = np.array([-18.0, -20.0, -24.0, -28.0, -30.0, -33.0, -35.0, -37.0, -40.0, -43.0, -45.0, -48.0])
-        ref_lons = np.array([-70.4, -70.15, -70.4, -71.0, -71.35, -71.65, -72.3, -73.5, -73.8, -74.2, -74.8, -75.3])
+        ref_lats = np.array([
+            -10.0, -12.0, -14.0, -16.0, -18.0, -20.0, -24.0, -28.0, -30.0,
+            -33.0, -35.0, -37.0, -40.0, -43.0, -45.0, -48.0, -50.0, -52.0,
+            -54.0, -56.0,
+        ])
+        ref_lons = np.array([
+            -78.2, -77.2, -76.2, -74.0, -70.4, -70.15, -70.4, -71.0, -71.35,
+            -71.65, -72.3, -73.5, -73.8, -74.2, -74.8, -75.3, -75.4, -75.3,
+            -73.5, -68.5,
+        ])
         coast_lons = np.interp(lats, ref_lats[::-1], ref_lons[::-1])
         ocean_mask = lon_grid < coast_lons[:, None]
 

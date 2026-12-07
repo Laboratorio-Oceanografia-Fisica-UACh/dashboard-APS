@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from pipeline.grid_export import validate_grid_document
+from pipeline.grid_export import COMPACT_ENCODING, validate_grid_document
 
 
 class TestGridContracts(unittest.TestCase):
@@ -119,15 +119,55 @@ class TestGridContracts(unittest.TestCase):
                 document = json.loads(grid_path.read_text(encoding="utf-8"))
                 self.assertEqual(document.get("model_id"), model_id)
                 self.assertEqual(document.get("date"), date)
-                self.assertIn("slp", document)
-                self.assertEqual(len(document["slp"]), len(document["lats"]))
-                for row in document["slp"]:
-                    self.assertEqual(len(row), len(document["lons"]))
+
+                # Contrato compacto: la matriz viaja en slp_b64; validate_grid_document
+                # decodifica y verifica las dimensiones contra lats/lons.
+                is_compact = (
+                    document.get("slp_encoding") == COMPACT_ENCODING
+                    or "slp_b64" in document
+                )
+                if is_compact:
+                    self.assertEqual(entry.get("encoding"), COMPACT_ENCODING)
+                    self.assertNotIn("slp", document)
+                else:
+                    # Contrato matricial legado (p. ej. GFS): la matriz viaja en slp.
+                    self.assertEqual(entry.get("encoding", "json_matrix_v1"), "json_matrix_v1")
+                    self.assertIn("slp", document)
+                    self.assertEqual(len(document["slp"]), len(document["lats"]))
+                    for row in document["slp"]:
+                        self.assertEqual(len(row), len(document["lons"]))
+
                 if document.get("anomaly") is not None:
                     self.assertEqual(len(document["anomaly"]), len(document["lats"]))
                     for row in document["anomaly"]:
                         self.assertEqual(len(row), len(document["lons"]))
+
                 validate_grid_document(document)
+
+    def test_index_busts_grid_store_cache_when_compact(self):
+        """index.html debe pedir una versión nueva de grid_store.js si hay rejillas compactas."""
+        if not self.manifest_path.exists():
+            self.skipTest("Manifiesto de rejillas aún no generado")
+
+        manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        has_compact = any(
+            entry.get("encoding") == COMPACT_ENCODING
+            for entries in (manifest.get("grids") or {}).values()
+            for entry in entries.values()
+        )
+        if not has_compact:
+            self.skipTest("Aún no hay rejillas compactas")
+
+        index = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+        match = re.search(r"grid_store\.js\?v=([0-9A-Za-z._-]+)", index)
+        self.assertIsNotNone(
+            match, "index.html no referencia grid_store.js con token de versión"
+        )
+        self.assertNotEqual(
+            match.group(1),
+            "5.0",
+            "grid_store.js conserva el token de caché previo al formato compacto",
+        )
 
     def test_grid_validator_rejects_bad_shape(self):
         """La validación debe rechazar matrices incompletas y fechas inválidas."""

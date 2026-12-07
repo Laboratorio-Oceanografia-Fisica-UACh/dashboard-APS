@@ -12,8 +12,8 @@ en el dominio físico del APS. El trazado de contornos lo realiza el cliente
 con Marching Squares sobre esos datos (web/js/maps.js).
 
 Criterio de resolución (opción híbrida):
-- Ventana operativa reciente (``--recent-days``): 0.5°, 61x101 celdas.
-- Resto del histórico: 1.0°, 31x51 celdas.
+- Ventana operativa reciente (``--recent-days``): 0.5°, 93x121 celdas.
+- Resto del histórico: 1.0°, 47x61 celdas.
 
 Un backfill reducido jamás degrada una rejilla completa ya publicada, porque
 ``export_grid_documents`` conserva la de mayor resolución salvo ``--force``.
@@ -40,12 +40,21 @@ from pipeline.aps_metrics import (
     TRACK_LON_EAST,
 )
 from pipeline.file_utils import is_nonempty_file
-from pipeline.grid_export import build_grid_document, export_grid_documents
+from pipeline.grid_export import (
+    build_grid_document,
+    export_grid_documents,
+    prune_grids_before,
+)
 from pipeline.paths import resolve_project_path
+from pipeline.spatial_geometry import (
+    download_and_load_natural_earth_10m,
+    generate_ocean_mask_10m,
+    normalized_convolution_ocean,
+)
 
 # Paso de muestreo en celdas nativas de 0.25° del producto ERA5.
-FULL_STRIDE = 2   # 0.5° -> 61x101
-HISTORICAL_STRIDE = 4  # 1.0° -> 31x51
+FULL_STRIDE = 2   # 0.5° -> 93x121
+HISTORICAL_STRIDE = 4  # 1.0° -> 47x61
 
 ANNUAL_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})\.nc$")
 MONTHLY_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})_(\d{2})\.nc$")
@@ -109,19 +118,43 @@ def stride_para_fecha(fecha, corte):
     return FULL_STRIDE if fecha >= corte else HISTORICAL_STRIDE
 
 
-def documentos_diarios(ruta, corte, fecha_inicio=None, fecha_fin=None):
+def _prepare_ocean_grid_fields(ds_slice, land_union):
+    """
+    Calcula la máscara oceánica en la resolución nativa de 0.25° para que la
+    convolución normalizada marina (sigma=1.0) se aplique sobre el mismo
+    dominio físico (Pacífico abierto, NaN en tierra y al este de -70.5°W) que
+    utiliza el motor V5.3 de métricas.
+    """
+    lats_full = ds_slice["latitude"].values
+    lons_full = ds_slice["longitude"].values
+    return generate_ocean_mask_10m(lats_full, lons_full, land_union)
+
+
+def documentos_diarios(
+    ruta, corte, fecha_inicio=None, fecha_fin=None, land_union=None, compact=True
+):
     """
     Genera un documento de rejilla real por cada día del NetCDF.
-    El promedio diario y el muestreo se calculan de forma diferida: solo se
-    materializa la fecha que se está publicando, para no cargar un año entero
-    de MSLP en memoria.
+    Aplica la máscara Natural Earth 10m y la convolución normalizada marina en
+    resolución nativa antes de submuestrear a 0.5° o 1.0°, publicando null/65535
+    sobre el continente y la Cordillera de los Andes.
     """
     import xarray as xr
+
+    if land_union is None:
+        land_union = download_and_load_natural_earth_10m()
 
     documentos = []
     with xr.open_dataset(ruta) as ds:
         dim = "valid_time" if "valid_time" in ds.dims else "time"
-        diario = (ds["msl"] / 100.0).resample({dim: "1D"}).mean(dim=dim)
+        sub = ds["msl"].sel(
+            latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH),
+            longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST),
+        )
+        diario = (sub / 100.0).resample({dim: "1D"}).mean(dim=dim)
+        ocean_mask_full = _prepare_ocean_grid_fields(sub, land_union)
+        lats_full = sub["latitude"].values
+        lons_full = sub["longitude"].values
 
         total = diario.sizes.get(dim, 0)
         for indice in range(total):
@@ -132,31 +165,49 @@ def documentos_diarios(ruta, corte, fecha_inicio=None, fecha_fin=None):
             if fecha_fin and fecha > fecha_fin:
                 continue
 
-            stride = stride_para_fecha(fecha, corte)
-            muestra = paso.sel(
-                latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH, stride),
-                longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST, stride),
-            ).squeeze(drop=True).compute()
-
-            valores = np.asarray(muestra.values, dtype=float)
-            if valores.ndim != 2:
-                print(f"⚠️  {fecha}: dimensión inesperada {valores.shape}; se omite.")
+            raw_full = np.asarray(paso.squeeze(drop=True).compute().values, dtype=float)
+            if raw_full.ndim != 2:
+                print(f"⚠️  {fecha}: dimensión inesperada {raw_full.shape}; se omite.")
                 continue
-            media = float(np.nanmean(valores))
-            if not np.isfinite(media):
+
+            smoothed_full = normalized_convolution_ocean(
+                raw_full, ocean_mask_full, sigma=1.0
+            )
+            stride = stride_para_fecha(fecha, corte)
+            valores = smoothed_full[::stride, ::stride]
+            lats_sub = lats_full[::stride]
+            lons_sub = lons_full[::stride]
+
+            if not np.any(np.isfinite(valores)):
                 print(f"⚠️  {fecha}: campo no finito; se omite.")
                 continue
 
-            documentos.append(build_grid_document(
-                model_id="era5_reanalysis",
-                date=fecha,
-                lats=muestra["latitude"].values,
-                lons=muestra["longitude"].values,
-                slp=valores,
-                anomaly=valores - media,
-                forecast_hour=None,
-                anomaly_reference="domain_spatial_mean",
-            ))
+            if compact:
+                doc = build_grid_document(
+                    model_id="era5_reanalysis",
+                    date=fecha,
+                    lats=lats_sub,
+                    lons=lons_sub,
+                    slp=valores,
+                    anomaly=None,
+                    forecast_hour=None,
+                    anomaly_reference="domain_spatial_mean_client",
+                    compact=True,
+                )
+            else:
+                media = float(np.nanmean(valores))
+                doc = build_grid_document(
+                    model_id="era5_reanalysis",
+                    date=fecha,
+                    lats=lats_sub,
+                    lons=lons_sub,
+                    slp=valores,
+                    anomaly=valores - media,
+                    forecast_hour=None,
+                    anomaly_reference="domain_spatial_mean",
+                    compact=False,
+                )
+            documentos.append(doc)
     return documentos
 
 
@@ -175,7 +226,10 @@ def main():
         "--grids-dir", default="web/data/grids",
         help="Directorio destino de rejillas y manifiesto.",
     )
-    parser.add_argument("--start-year", type=int, help="Primer año a publicar.")
+    parser.add_argument(
+        "--start-year", type=int, default=1993,
+        help="Primer año a publicar (por defecto 1993).",
+    )
     parser.add_argument("--end-year", type=int, help="Último año a publicar.")
     parser.add_argument("--start-date", help="Fecha inicial AAAA-MM-DD (opcional).")
     parser.add_argument("--end-date", help="Fecha final AAAA-MM-DD (opcional).")
@@ -190,6 +244,10 @@ def main():
     parser.add_argument(
         "--force", action="store_true",
         help="Permitir sustituir rejillas completas por versiones reducidas.",
+    )
+    parser.add_argument(
+        "--con-anomalia", action="store_true",
+        help="Publicar en formato matricial legado con 'anomaly' incluida (desactiva compresión uint16).",
     )
     parser.add_argument(
         "--dry-run", action="store_true",
@@ -208,7 +266,15 @@ def main():
     print(f"   Resolución completa desde {corte or 'ninguna fecha'} "
           f"({FULL_STRIDE} celdas de paso); resto a {HISTORICAL_STRIDE}.")
 
-    documentos = []
+    # Procesamiento por archivo: un backfill del dominio extendido acumularía
+    # ~5,8 GB de documentos en RAM si se generara todo antes de escribir.
+    # Se publica cada año en cuanto se calcula y se descarta el lote.
+    land_union = download_and_load_natural_earth_10m()
+    total_docs = 0
+    total_completas = 0
+    total_escritas = 0
+    total_omitidas = 0
+
     for ruta in rutas:
         inicio, fin = rangos[ruta]
         anio_inicio = int(inicio[:4])
@@ -220,25 +286,50 @@ def main():
         fecha_inicio = args.start_date or (f"{args.start_year:04d}-01-01" if args.start_year else None)
         fecha_fin = args.end_date or (f"{args.end_year:04d}-12-31" if args.end_year else None)
         print(f"⚙️  {os.path.basename(ruta)} ({inicio} → {fin})...")
-        documentos.extend(documentos_diarios(ruta, corte, fecha_inicio, fecha_fin))
+        lote = documentos_diarios(
+            ruta,
+            corte,
+            fecha_inicio,
+            fecha_fin,
+            land_union=land_union,
+            compact=not args.con_anomalia,
+        )
+        if not lote:
+            continue
+        total_docs += len(lote)
+        total_completas += sum(1 for d in lote if len(d["lats"]) > 40)
+        if args.dry_run:
+            continue
+        escritas, omitidas = export_grid_documents(
+            lote, grids_dir=args.grids_dir, force=args.force
+        )
+        total_escritas += len(escritas)
+        total_omitidas += len(omitidas)
 
-    if not documentos:
+    if not args.dry_run and (args.start_date or args.start_year is not None):
+        min_active_date = args.start_date or f"{args.start_year:04d}-01-01"
+        purgadas = prune_grids_before(
+            "era5_reanalysis", min_active_date, grids_dir=args.grids_dir
+        )
+        if purgadas:
+            print(
+                f"🧹 Purgadas {len(purgadas)} rejillas anteriores a {min_active_date} "
+                f"({purgadas[0]} → {purgadas[-1]})."
+            )
+
+    if total_docs == 0:
         print("[AVISO] Ningún día cumplió el filtro solicitado.")
         return 0
 
-    completas = sum(1 for d in documentos if len(d["lats"]) > 40)
-    print(f"📐 Documentos reales generados: {len(documentos)} "
-          f"({completas} a 0.5°, {len(documentos) - completas} a 1.0°).")
+    print(f"📐 Documentos reales generados: {total_docs} "
+          f"({total_completas} a 0.5°, {total_docs - total_completas} a 1.0°).")
 
     if args.dry_run:
         print("🔎 Modo dry-run: no se escribió ningún archivo.")
         return 0
 
-    escritas, omitidas = export_grid_documents(
-        documentos, grids_dir=args.grids_dir, force=args.force
-    )
-    print(f"✅ Publicadas {len(escritas)} rejillas reales; "
-          f"{len(omitidas)} omitidas por resolución igual o superior.")
+    print(f"✅ Publicadas {total_escritas} rejillas reales; "
+          f"{total_omitidas} omitidas por resolución igual o superior.")
     return 0
 
 

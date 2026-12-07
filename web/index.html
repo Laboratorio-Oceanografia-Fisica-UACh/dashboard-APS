@@ -176,7 +176,8 @@
           title="Ver vector geodésico y diagnóstico de cuñas o bloqueos">ℹ️</button>
       </div>
       <div class="metric-value" id="kpiDecoupling">-- km</div>
-      <span class="metric-sub" id="kpiDecouplingBadge"><span class="badge-regime-symmetric">Simétrico Concéntrico</span></span>
+      <span class="metric-sub" id="kpiDecouplingBadge"><span class="badge-regime-symmetric">Simétrico
+          Concéntrico</span></span>
     </div>
 
     <!-- KPI 5: Monitoreo Norpatagonia -->
@@ -199,12 +200,19 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Mapa de Presión Atmosférica (PA) e Isobaras Sinópticas</h2>
-            <p class="card-desc">Par dinámico: Núcleo (+) y Centroide (◇), Marching Squares 2D e Isóbara Crítica 1020 hPa</p>
+            <p class="card-desc">Par dinámico: Núcleo (+) y Centroide (◇), Marching Squares 2D e Isóbara Crítica 1020
+              hPa</p>
           </div>
           <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-            <span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.75rem;">⭐ Isóbara 1020 hPa Destacada</span>
-            <span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-size: 0.75rem;">🔲 Caja Norpatagonia</span>
-            <span id="mapCenterCoordBadge" class="badge" style="background: rgba(0, 210, 255, 0.12); color: #7dd3fc; border: 1px solid rgba(0, 210, 255, 0.35); font-size: 0.75rem;">Par Dinámico: N/D</span>
+            <span class="badge"
+              style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.75rem;">⭐
+              Isóbara 1020 hPa Destacada</span>
+            <span class="badge"
+              style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-size: 0.75rem;">🔲
+              Caja Norpatagonia</span>
+            <span id="mapCenterCoordBadge" class="badge"
+              style="background: rgba(0, 210, 255, 0.12); color: #7dd3fc; border: 1px solid rgba(0, 210, 255, 0.35); font-size: 0.75rem;">Par
+              Dinámico: N/D</span>
           </div>
         </div>
         <div class="card-body">
@@ -269,7 +277,8 @@
       <div class="card-header">
         <div>
           <h2 class="card-title">Diagrama de Fase Espacial 2D: Longitud vs. Latitud (LOFA - UACh)</h2>
-          <p class="card-desc">Trayectoria continua del Núcleo (+) y Centroide (◇) en el espacio de fase con cuadrantes sinópticos</p>
+          <p class="card-desc">Trayectoria continua del Núcleo (+) y Centroide (◇) en el espacio de fase con cuadrantes
+            sinópticos</p>
         </div>
         <div class="chart-controls-wrapper">
           <!-- Selector de Presets Climáticos Científicos -->
@@ -281,7 +290,8 @@
             <option value="1999-01-01:2000-12-31">❄️ La Niña Fuerte Post-Niño (1999–2000)</option>
             <option value="2002-05-01:2003-04-30">⚡ El Niño Moderado del Pacífico (2002–2003)</option>
             <option value="forecast">📡 Pronóstico Operativo NOAA GFS (+7 días)</option>
-            <option value="2015-05-01:2016-06-30" data-status="pending">⏳ El Niño Godzilla (2015–2016) [En descarga]</option>
+            <option value="2015-05-01:2016-06-30" data-status="pending">⏳ El Niño Godzilla (2015–2016) [En descarga]
+            </option>
             <option value="2024-01-01:2024-03-31" data-status="pending">⏳ Verano Récord 2024 [En descarga]</option>
           </select>
 
@@ -313,7 +323,8 @@
             <input type="date" id="chartDateFrom" class="chart-date-input" title="Fecha inicio">
             <span class="range-sep">a</span>
             <input type="date" id="chartDateTo" class="chart-date-input" title="Fecha fin">
-            <button id="applyCustomDateRangeBtn" class="btn-chip btn-chip-apply" title="Aplicar rango de fechas">Filtrar</button>
+            <button id="applyCustomDateRangeBtn" class="btn-chip btn-chip-apply"
+              title="Aplicar rango de fechas">Filtrar</button>
           </div>
         </div>
         <div class="card-body chart-body-fixed">
@@ -511,7 +522,8 @@
       </div>
       <div class="science-modal-body">
         <p>El observatorio del APS funciona con un pipeline computacional automatizado desarrollado por el
-          <strong>Laboratorio de Oceanografía Física (LOFA - UACh)</strong> con las siguientes especificaciones:</p>
+          <strong>Laboratorio de Oceanografía Física (LOFA - UACh)</strong> con las siguientes especificaciones:
+        </p>
 
         <div class="skill-cards-grid" style="margin: 1rem 0;">
           <div class="skill-card">
@@ -525,7 +537,8 @@
           </div>
           <div class="skill-card">
             <h4>🗺️ Dominio Oceánico Extendido</h4>
-            <p>Ventana geográfica: 10°S a 56°S y 130°W a 65°W. Búsqueda del núcleo oceánico marino con exclusión
+            <p>Ventana geográfica: 10°S a 56°S y 130°W a 70°W (límite efectivo: máscara oceánica en 70.5°W). Búsqueda
+              del núcleo oceánico marino con exclusión
               estricta de la Cordillera de los Andes.</p>
           </div>
           <div class="skill-card">
@@ -545,111 +558,149 @@
         <button class="modal-close-btn" data-close="methodologyModalOverlay" aria-label="Cerrar modal">✕</button>
       </div>
       <div class="science-modal-body" style="font-size: 0.92rem; line-height: 1.6;">
-        <div style="background: rgba(0, 210, 255, 0.08); border-left: 4px solid var(--color-accent); padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1.25rem;">
+        <div
+          style="background: rgba(0, 210, 255, 0.08); border-left: 4px solid var(--color-accent); padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1.25rem;">
           <p style="margin: 0; color: #e2e8f0; font-size: 0.88rem;">
-            <strong>Documento Oficial LOFA:</strong> Esta metodología resume el marco físico, dinámico y numérico formal establecido en <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md" target="_blank" rel="noopener" style="color: var(--color-accent); font-weight: 600; text-decoration: underline;">docs/METODOLOGIA.md</a> para el Observatorio del Anticiclón del Pacífico Sur.
+            <strong>Documento Oficial LOFA:</strong> Esta metodología resume el marco físico, dinámico y numérico formal
+            establecido en <a
+              href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md"
+              target="_blank" rel="noopener"
+              style="color: var(--color-accent); font-weight: 600; text-decoration: underline;">docs/METODOLOGIA.md</a>
+            para el Observatorio del Anticiclón del Pacífico Sur.
           </p>
         </div>
 
         <h3>1. Fundamentos Geofísicos y Dinámica del APS</h3>
-        <p>El <strong>Anticiclón del Pacífico Sur (APS)</strong> (<em>South Pacific Subtropical High, SPH</em>) es la entidad motora fundamental de la circulación atmósfera-océano en el Pacífico Suroriental y el margen chileno-peruano. Representa la rama descendente de la <strong>Celda de Hadley</strong> (~25°S–35°S), donde masas de aire subsidentes generan una persistente inversión térmica que modula el manto de estratocúmulos marinos y los vientos alisios del sur/suroeste.</p>
+        <p>El <strong>Anticiclón del Pacífico Sur (APS)</strong> (<em>South Pacific Subtropical High, SPH</em>) es la
+          entidad motora fundamental de la circulación atmósfera-océano en el Pacífico Suroriental y el margen
+          chileno-peruano. Representa la rama descendente de la <strong>Celda de Hadley</strong> (~25°S–35°S), donde
+          masas de aire subsidentes generan una persistente inversión térmica que modula el manto de estratocúmulos
+          marinos y los vientos alisios del sur/suroeste.</p>
 
         <h3>2. Balance Geostrófico en el Hemisferio Sur</h3>
-        <p>A escala sinóptica sobre el océano libre, la aceleración horizontal de Coriolis equilibra el gradiente bárico:</p>
+        <p>A escala sinóptica sobre el océano libre, la aceleración horizontal de Coriolis equilibra el gradiente
+          bárico:</p>
         <div class="math-box">
           <div class="math-formula">
-            $$u_g = -\frac{1}{\rho_a f} \frac{\partial P}{\partial y}, \qquad v_g = \frac{1}{\rho_a f} \frac{\partial P}{\partial x}$$
+            $$u_g = -\frac{1}{\rho_a f} \frac{\partial P}{\partial y}, \qquad v_g = \frac{1}{\rho_a f} \frac{\partial
+            P}{\partial x}$$
           </div>
           <p class="math-explanation">
-            Donde \(\rho_a \approx 1.225\text{ kg/m}^3\) y \(f = 2\Omega\sin\phi &lt; 0\) es el parámetro de Coriolis (\(\Omega = 7.2921 \times 10^{-5}\text{ rad/s}\)). Al ser \(f &lt; 0\), la circulación alrededor del núcleo central anticiclónico (\(\nabla P &lt; 0\)) es estrictamente <strong>levógira (en sentido antihorario)</strong>.
+            Donde \(\rho_a \approx 1.225\text{ kg/m}^3\) y \(f = 2\Omega\sin\phi &lt; 0\) es el parámetro de Coriolis
+            (\(\Omega = 7.2921 \times 10^{-5}\text{ rad/s}\)). Al ser \(f &lt; 0\), la circulación alrededor del núcleo
+            central anticiclónico (\(\nabla P &lt; 0\)) es estrictamente <strong>levógira (en sentido
+              antihorario)</strong>.
           </p>
         </div>
 
         <h3>3. Dominio Espacial y Máscara Oceánica Continua</h3>
-        <p>Para evitar que altas térmicas continentales patagónicas o la Cordillera de los Andes contaminen la detección del centro, el rastreo se restringe al dominio oceánico:</p>
+        <p>Para evitar que altas térmicas continentales patagónicas o la Cordillera de los Andes contaminen la detección
+          del centro, el rastreo se restringe al dominio oceánico:</p>
         <div class="math-box">
           <div class="math-formula">
-            $$\Omega_{\text{track}} = \{ (\phi, \lambda) \mid -42.0^\circ \le \phi \le -20.0^\circ, \ -115.0^\circ \le \lambda \le -70.0^\circ \}$$
+            $$\Omega_{\text{track}} = \{ (\phi, \lambda) \mid -56.0^\circ \le \phi \le -10.0^\circ, \ -130.0^\circ \le
+            \lambda \le -70.0^\circ \}$$
           </div>
           <div class="math-formula" style="margin-top: 0.4rem;">
-            $$\lambda < \lambda_{\text{costa}}(\phi) = \text{Interp}\left(\phi, \vec{\phi}_{\text{ref}}, \vec{\lambda}_{\text{ref}}\right)$$
+            $$\lambda < \lambda_{\text{costa}}(\phi)=\text{Interp}\left(\phi, \vec{\phi}_{\text{ref}},
+              \vec{\lambda}_{\text{ref}}\right)$$ </div>
+              <p class="math-explanation">
+                Se excluye todo punto continental mediante una frontera costera vectorial interpolada, garantizando
+                <strong>100.00% de centros estrictamente oceánicos</strong>.
+              </p>
           </div>
-          <p class="math-explanation">
-            Se excluye todo punto continental mediante una frontera costera vectorial interpolada, garantizando <strong>100.00% de centros estrictamente oceánicos</strong>.
-          </p>
-        </div>
 
-        <h3>4. Algoritmo de Detección del Centro y Climatología Diaria (DOY)</h3>
-        <p>A partir del promedio temporal diario de MSLP de ERA5 filtrado con suavizado espacial gaussiano (\(\sigma = 1.0\)):</p>
-        <div class="math-box">
-          <div class="math-formula">
-            $$\text{PSA}(t) = \max_{(\phi, \lambda) \in \Omega_{\text{mar}}} \left\{ \text{MSLP}(\phi, \lambda, t) \right\}, \quad (\phi_{\text{APS}}, \lambda_{\text{APS}})(t) = \arg\max_{(\phi, \lambda) \in \Omega_{\text{mar}}} \left\{ \text{MSLP}(\phi, \lambda, t) \right\}$$
+          <h3>4. Algoritmo de Detección del Centro y Climatología Diaria (DOY)</h3>
+          <p>A partir del promedio temporal diario de MSLP de ERA5 filtrado con suavizado espacial gaussiano (\(\sigma =
+            1.0\)):</p>
+          <div class="math-box">
+            <div class="math-formula">
+              $$\text{PSA}(t) = \max_{(\phi, \lambda) \in \Omega_{\text{mar}}} \left\{ \text{MSLP}(\phi, \lambda, t)
+              \right\}, \quad (\phi_{\text{APS}}, \lambda_{\text{APS}})(t) = \arg\max_{(\phi, \lambda) \in
+              \Omega_{\text{mar}}} \left\{ \text{MSLP}(\phi, \lambda, t) \right\}$$
+            </div>
+            <p class="math-explanation">
+              La anomalía \(\Delta P(t) = \text{PSA}(t) - \overline{\text{PSA}}_{\text{clim}}(\text{DOY}(t))\) se
+              calcula día a día respecto a la media climatológica multidecadal del Día del Año (\(\text{DOY} \in [1,
+              366]\)), capturando fielmente eventos de bloqueo (\(\Delta P &gt; +3\text{ hPa}\)) o relajación
+              barométrica.
+            </p>
           </div>
-          <p class="math-explanation">
-            La anomalía \(\Delta P(t) = \text{PSA}(t) - \overline{\text{PSA}}_{\text{clim}}(\text{DOY}(t))\) se calcula día a día respecto a la media climatológica multidecadal del Día del Año (\(\text{DOY} \in [1, 366]\)), capturando fielmente eventos de bloqueo (\(\Delta P &gt; +3\text{ hPa}\)) o relajación barométrica.
-          </p>
-        </div>
 
-        <h3>5. Par Dinámico, Morfología y Masa Barométrica (Metodología Dr. José Garcés Vargas)</h3>
-        <p>Para erradicar la discretización espacial de 0.25° y el error de saltos espurios, el APS se define mediante el par cinemático acoplado:</p>
-        <div class="math-box">
-          <div class="math-formula">
-            $$\nabla P(x, y) = \begin{pmatrix} 2a x + c y + d \\ 2b y + c x + e \end{pmatrix} = \begin{pmatrix} 0 \\ 0 \end{pmatrix}, \quad \det(H) = 4ab - c^2 > 0$$
+          <h3>5. Par Dinámico, Morfología y Masa Barométrica (Metodología Dr. José Garcés Vargas)</h3>
+          <p>Para erradicar la discretización espacial de 0.25° y el error de saltos espurios, el APS se define mediante
+            el par cinemático acoplado:</p>
+          <div class="math-box">
+            <div class="math-formula">
+              $$\nabla P(x, y) = \begin{pmatrix} 2a x + c y + d \\ 2b y + c x + e \end{pmatrix} = \begin{pmatrix} 0 \\ 0
+              \end{pmatrix}, \quad \det(H) = 4ab - c^2 > 0$$
+            </div>
+            <div class="math-formula" style="margin-top: 0.5rem; color: #fbbf24;">
+              $$A_{1020} = \frac{1}{10^6} \sum_{\text{mar}, P \ge 1020} dA(\phi) \quad [10^6\text{ km}^2], \quad
+              I_{\text{vol}} = \frac{1}{10^6} \sum_{\text{mar}} \max(P - 1020, 0) \cdot dA(\phi)$$
+            </div>
+            <p class="math-explanation">
+              El <strong>Núcleo Continuo (+)</strong> resuelve el vértice submalla (\(P_{\max}\)) validando curvatura
+              negativa en el Hessiano. El <strong>Centroide Adaptativo (◇)</strong> computa el baricentro con umbral
+              flotante (\(P_{\text{ref}} = P_{\max} - 4.0\text{ hPa}\) en mayo), resolviendo la desaparición estacional
+              de la isóbara de 1020 hPa. La distancia de desacople \(D_{nc}\) y el acimut náutico \(\theta\)
+              diagnostican cuñas costeras y bloqueos hacia la Patagonia.
+            </p>
           </div>
-          <div class="math-formula" style="margin-top: 0.5rem; color: #fbbf24;">
-            $$A_{1020} = \frac{1}{10^6} \sum_{\text{mar}, P \ge 1020} dA(\phi) \quad [10^6\text{ km}^2], \quad I_{\text{vol}} = \frac{1}{10^6} \sum_{\text{mar}} \max(P - 1020, 0) \cdot dA(\phi)$$
-          </div>
-          <p class="math-explanation">
-            El <strong>Núcleo Continuo (+)</strong> resuelve el vértice submalla (\(P_{\max}\)) validando curvatura negativa en el Hessiano. El <strong>Centroide Adaptativo (◇)</strong> computa el baricentro con umbral flotante (\(P_{\text{ref}} = P_{\max} - 4.0\text{ hPa}\) en mayo), resolviendo la desaparición estacional de la isóbara de 1020 hPa. La distancia de desacople \(D_{nc}\) y el acimut náutico \(\theta\) diagnostican cuñas costeras y bloqueos hacia la Patagonia.
-          </p>
-        </div>
 
-        <h3>6. Métricas de Validación Estadística (Normas OMM / S-RIP)</h3>
-        <p>Siguiendo las directrices del <em>SPARC Reanalysis Intercomparison Project (S-RIP)</em>, cada modelo \(M\) se evalúa frente a la referencia \(O\) indicada en cada fila (Normal OMM 1994–2023 o ERA5 verificante):</p>
-        <div class="math-box">
-          <div class="math-formula">
-            $$\text{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^N (M_i - O_i)^2}, \quad \text{BIAS} = \overline{M} - \overline{O}, \quad d = 1 - \frac{\sum (M_i - O_i)^2}{\sum (|M_i - \overline{O}| + |O_i - \overline{O}|)^2}$$
+          <h3>6. Métricas de Validación Estadística (Normas OMM / S-RIP)</h3>
+          <p>Siguiendo las directrices del <em>SPARC Reanalysis Intercomparison Project (S-RIP)</em>, cada modelo \(M\)
+            se evalúa frente a la referencia \(O\) indicada en cada fila (Normal OMM 1994–2023 o ERA5 verificante):</p>
+          <div class="math-box">
+            <div class="math-formula">
+              $$\text{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^N (M_i - O_i)^2}, \quad \text{BIAS} = \overline{M} -
+              \overline{O}, \quad d = 1 - \frac{\sum (M_i - O_i)^2}{\sum (|M_i - \overline{O}| + |O_i -
+              \overline{O}|)^2}$$
+            </div>
+            <p class="math-explanation">
+              La distancia ortodrómica media entre centros se computa mediante el Gran Círculo esférico de Haversine
+              (\(R = 6371.0\text{ km}\)).
+            </p>
           </div>
-          <p class="math-explanation">
-            La distancia ortodrómica media entre centros se computa mediante el Gran Círculo esférico de Haversine (\(R = 6371.0\text{ km}\)).
-          </p>
-        </div>
 
-        <div style="margin-top: 1.5rem; text-align: center;">
-          <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md" target="_blank" rel="noopener" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none;">
-            📄 Ver Documento Técnico Completo (docs/METODOLOGIA.md)
-          </a>
+          <div style="margin-top: 1.5rem; text-align: center;">
+            <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md"
+              target="_blank" rel="noopener" class="btn btn-primary"
+              style="display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none;">
+              📄 Ver Documento Técnico Completo (docs/METODOLOGIA.md)
+            </a>
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- Modal 6: Cómo Citar -->
-  <div id="citationModalOverlay" class="science-modal-overlay">
-    <div class="science-modal-container">
-      <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>📖</span> Cómo Citar este Dashboard y Datos</h2>
-        <button class="modal-close-btn" data-close="citationModalOverlay" aria-label="Cerrar modal">✕</button>
-      </div>
-      <div class="science-modal-body">
-        <p>Si utilizas este software, sus visualizaciones interactivas o sus series temporales procesadas en
-          investigaciones académicas, informes técnicos o publicaciones científicas, por favor cítalo como se indica a
-          continuación:</p>
-
-        <h4 style="color: var(--color-accent); margin-top: 1rem;">1. Cita en texto (Estilo APA 7ª edición)</h4>
-        <div class="citation-copy-box">
-          <p id="apaCitationText" class="citation-text">
-            Laboratorio de Oceanografía Física (LOFA). (2026). <em>Dashboard Científico del Anticiclón del Pacífico Sur
-              (Versión 3.0)</em> [Software y datos en acceso abierto]. Universidad Austral de Chile.
-            https://laboratorio-oceanografia-fisica-uach.github.io/dashboard-APS/
-          </p>
-          <button id="copyApaBtn" class="btn btn-secondary btn-copy" title="Copiar cita APA al portapapeles">📋 Copiar
-            APA</button>
+    <!-- Modal 6: Cómo Citar -->
+    <div id="citationModalOverlay" class="science-modal-overlay">
+      <div class="science-modal-container">
+        <div class="science-modal-header">
+          <h2 class="science-modal-title"><span>📖</span> Cómo Citar este Dashboard y Datos</h2>
+          <button class="modal-close-btn" data-close="citationModalOverlay" aria-label="Cerrar modal">✕</button>
         </div>
+        <div class="science-modal-body">
+          <p>Si utilizas este software, sus visualizaciones interactivas o sus series temporales procesadas en
+            investigaciones académicas, informes técnicos o publicaciones científicas, por favor cítalo como se indica a
+            continuación:</p>
 
-        <h4 style="color: var(--color-accent); margin-top: 1.25rem;">2. Entrada BibTeX (para LaTeX / Overleaf)</h4>
-        <div class="citation-copy-box">
-          <pre id="bibtexCitationText" class="bibtex-pre"><code>@misc{lofa_aps_dashboard_2026,
+          <h4 style="color: var(--color-accent); margin-top: 1rem;">1. Cita en texto (Estilo APA 7ª edición)</h4>
+          <div class="citation-copy-box">
+            <p id="apaCitationText" class="citation-text">
+              Laboratorio de Oceanografía Física (LOFA). (2026). <em>Dashboard Científico del Anticiclón del Pacífico
+                Sur
+                (Versión 3.0)</em> [Software y datos en acceso abierto]. Universidad Austral de Chile.
+              https://laboratorio-oceanografia-fisica-uach.github.io/dashboard-APS/
+            </p>
+            <button id="copyApaBtn" class="btn btn-secondary btn-copy" title="Copiar cita APA al portapapeles">📋 Copiar
+              APA</button>
+          </div>
+
+          <h4 style="color: var(--color-accent); margin-top: 1.25rem;">2. Entrada BibTeX (para LaTeX / Overleaf)</h4>
+          <div class="citation-copy-box">
+            <pre id="bibtexCitationText" class="bibtex-pre"><code>@misc{lofa_aps_dashboard_2026,
   author    = {{Laboratorio de Oceanograf{\'i}a F{\'i}sica (LOFA)}},
   title     = {{Dashboard Cient{\'i}fico del Anticicl{\'o}n del Pac{\'i}fico Sur (APS)}},
   year      = {2026},
@@ -658,180 +709,202 @@
   version   = {3.0},
   note      = {Acceso abierto, software libre GNU AGPLv3}
 }</code></pre>
-          <button id="copyBibtexBtn" class="btn btn-secondary btn-copy" title="Copiar BibTeX al portapapeles">📋 Copiar
-            BibTeX</button>
-        </div>
-
-        <div style="margin-top: 1.5rem; text-align: center;">
-          <a href="CITATION.cff" download="CITATION.cff" class="btn btn-primary"
-            title="Descargar archivo CITATION.cff oficial">
-            📥 Descargar archivo CITATION.cff
-          </a>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal 7: Validación Estadística Inter-Modelo -->
-  <div id="validationModalOverlay" class="science-modal-overlay">
-    <div class="science-modal-container">
-      <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>📊</span> Matriz de Habilidad y Validación Inter-Modelo</h2>
-        <button class="modal-close-btn" data-close="validationModalOverlay" aria-label="Cerrar modal">✕</button>
-      </div>
-
-      <div class="science-modal-body">
-        <p style="margin-bottom: 1rem; color: #cbd5e1;">Evaluación cuantitativa rigurosa contra la referencia indicada en cada
-          fila: la <strong>Normal OMM 1994–2023</strong> para concordancia histórica/climatológica y el
-          <strong>reanálisis ERA5</strong> para skill de pronóstico verificado. Permite evaluar el error
-          sistemático, la correlación temporal y el desplazamiento espacial de cada modelo. Los valores
-          ausentes se muestran como <strong>N/D</strong>:</p>
-
-        <div style="overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
-          <table class="validation-table" id="validationMetricsTable">
-            <thead>
-              <tr>
-                <th>Modelo</th>
-                <th>Tipo / Dominio</th>
-                <th>Calidad (Skill)</th>
-                <th>RMSE (PSA)</th>
-                <th>BIAS (Sesgo)</th>
-                <th>Corr. r (PSA)</th>
-                <th>Corr. r (Lat)</th>
-                <th>Error Espacial</th>
-                <th>Willmott (d)</th>
-              </tr>
-            </thead>
-            <tbody id="validationTableBody">
-              <!-- Renderizado dinámicamente desde el pipeline JSON -->
-            </tbody>
-          </table>
-        </div>
-
-        <div class="skill-cards-grid">
-          <div class="skill-card">
-            <h4>🎯 RMSE (Error Cuadrático Medio)</h4>
-            <p>Mide la magnitud promedio del error en la presión central en hPa. Penaliza errores grandes.</p>
+            <button id="copyBibtexBtn" class="btn btn-secondary btn-copy" title="Copiar BibTeX al portapapeles">📋
+              Copiar
+              BibTeX</button>
           </div>
-          <div class="skill-card">
-            <h4>⚖️ BIAS (Sesgo Medio)</h4>
-            <p>Indica si el modelo sobrestima (+) o subestima (-) sistemáticamente la presión del APS.</p>
-          </div>
-          <div class="skill-card">
-            <h4>📈 Correlación de Pearson (r)</h4>
-            <p>Evalúa si el modelo reproduce la sincronía del ciclo sinóptico y estacional (1.0 = perfecta).</p>
-          </div>
-          <div class="skill-card">
-            <h4>🧭 Error Espacial y Willmott (d)</h4>
-            <p>Distancia ortodrómica media en km entre centros predicho y real. El índice <em>d</em> (0 a 1) resume la
-              habilidad global.</p>
+
+          <div style="margin-top: 1.5rem; text-align: center;">
+            <a href="CITATION.cff" download="CITATION.cff" class="btn btn-primary"
+              title="Descargar archivo CITATION.cff oficial">
+              📥 Descargar archivo CITATION.cff
+            </a>
           </div>
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- Modal 8: Morfología, Par Dinámico y Desacople Núcleo–Centroide (LOFA - UACh) -->
-  <div id="modalMorphologyOverlay" class="science-modal-overlay">
-    <div class="science-modal-container" style="max-width: 850px;">
-      <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>📐</span> Morfología y Masa del Anticiclón (A<sub>1020</sub> e I<sub>vol</sub>)</h2>
-        <button class="modal-close-btn" data-close="modalMorphologyOverlay" aria-label="Cerrar modal">✕</button>
-      </div>
-      <div class="science-modal-body">
-        <p style="margin-bottom: 1rem; color: #cbd5e1;">
-          La intensidad escalar de presión (\(P_{\max}\)) es insuficiente para describir el impacto climático del APS. Siguiendo la metodología desarrollada en el LOFA-UACh por el <strong>Dr. José Garcés Vargas</strong>, se calculan variables de estado dimensional y energético sobre la columna marina:
-        </p>
+    <!-- Modal 7: Validación Estadística Inter-Modelo -->
+    <div id="validationModalOverlay" class="science-modal-overlay">
+      <div class="science-modal-container">
+        <div class="science-modal-header">
+          <h2 class="science-modal-title"><span>📊</span> Matriz de Habilidad y Validación Inter-Modelo</h2>
+          <button class="modal-close-btn" data-close="validationModalOverlay" aria-label="Cerrar modal">✕</button>
+        </div>
 
-        <div class="math-box">
-          <div class="math-formula">
-            $$A_{1020} = \frac{1}{10^6} \sum_{\text{mar}, P \ge 1020} dA(\phi) \quad \left[10^6\text{ km}^2\right]$$
-          </div>
-          <div class="math-formula" style="margin-top: 0.5rem; color: #fbbf24;">
-            $$I_{\text{vol}} = \frac{1}{10^6} \sum_{\text{mar}} \max(P - 1020.0, \, 0.0) \cdot dA(\phi) \quad \left[\text{hPa} \cdot 10^6\text{ km}^2\right]$$
-          </div>
-          <div class="math-formula" style="margin-top: 0.5rem; color: #34d399;">
-            $$\bar{H}_{\text{eff}} = \frac{I_{\text{vol}}}{A_{1020}} \quad [\text{hPa}]$$
-          </div>
-          <p class="math-explanation">
-            Donde \(dA(\phi) = R_{\oplus}^2 \cos\phi \Delta\phi \Delta\lambda\) es el elemento diferencial esférico. El área \(A_{1020}\) presenta un mínimo marcado en mayo (\(&lt; 1.0\times 10^6\text{ km}^2\)) y un máximo en primavera austral (\(&gt; 7.5\times 10^6\text{ km}^2\)).
+        <div class="science-modal-body">
+          <p style="margin-bottom: 1rem; color: #cbd5e1;">Evaluación cuantitativa rigurosa contra la referencia indicada
+            en cada
+            fila: la <strong>Normal OMM 1994–2023</strong> para concordancia histórica/climatológica y el
+            <strong>reanálisis ERA5</strong> para skill de pronóstico verificado. Permite evaluar el error
+            sistemático, la correlación temporal y el desplazamiento espacial de cada modelo. Los valores
+            ausentes se muestran como <strong>N/D</strong>:
           </p>
-        </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- Modal 9: Vector Geodésico de Desacople y Regímenes Sinópticos -->
-  <div id="modalDecouplingOverlay" class="science-modal-overlay">
-    <div class="science-modal-container" style="max-width: 850px;">
-      <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>🧭</span> Vector de Desacople Morfológico (D<sub>nc</sub> y Rumbo θ)</h2>
-        <button class="modal-close-btn" data-close="modalDecouplingOverlay" aria-label="Cerrar modal">✕</button>
-      </div>
-      <div class="science-modal-body">
-        <p style="margin-bottom: 1rem; color: #cbd5e1;">
-          Cuando ondas planetarias de Rossby deforman el domo barométrico, el centro de gravedad (\(\diamond\)) se disocia del vértice de máxima presión (\(+\)). El vector de desacople diagnostica objetivamente el régimen sinóptico:
-        </p>
-        <div class="math-box">
-          <div class="math-formula">
-            $$D_{nc} = 2 R_{\oplus} \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) + \cos\phi_{\max}\cos\phi_c \sin^2\left(\frac{\Delta\lambda}{2}\right)}\right) \quad [\text{km}]$$
+          <div style="overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
+            <table class="validation-table" id="validationMetricsTable">
+              <thead>
+                <tr>
+                  <th>Modelo</th>
+                  <th>Tipo / Dominio</th>
+                  <th>Calidad (Skill)</th>
+                  <th>RMSE (PSA)</th>
+                  <th>BIAS (Sesgo)</th>
+                  <th>Corr. r (PSA)</th>
+                  <th>Corr. r (Lat)</th>
+                  <th>Error Espacial</th>
+                  <th>Willmott (d)</th>
+                </tr>
+              </thead>
+              <tbody id="validationTableBody">
+                <!-- Renderizado dinámicamente desde el pipeline JSON -->
+              </tbody>
+            </table>
           </div>
-          <p class="math-explanation">
-            • <strong>D<sub>nc</sub> &lt; 300 km:</strong> Régimen Concéntrico Simétrico (típico de verano austral).<br>
-            • <strong>D<sub>nc</sub> ≥ 300 km con θ ∈ [30°, 120°]:</strong> Cuña Costera / Compresión hacia Chile Central.<br>
-            • <strong>D<sub>nc</sub> ≥ 300 km con θ ∈ [120°, 210°]:</strong> Bloqueo Patagónico Austral (Rex Blocking).
-          </p>
-        </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- Modal 10: Monitoreo en Caja Norpatagonia -->
-  <div id="modalPatagoniaOverlay" class="science-modal-overlay">
-    <div class="science-modal-container" style="max-width: 800px;">
-      <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>🏔️</span> Monitoreo Barométrico en Caja Norpatagonia</h2>
-        <button class="modal-close-btn" data-close="modalPatagoniaOverlay" aria-label="Cerrar modal">✕</button>
-      </div>
-      <div class="science-modal-body">
-        <p style="margin-bottom: 1rem; color: #cbd5e1;">
-          La Caja Norpatagonia \([-45.0^\circ\text{S}, -41.0^\circ\text{S}] \times [-78.0^\circ\text{W}, -72.0^\circ\text{W}]\) cubre la entrada al Golfo de Penas, Chiloé y los fiordos patagónicos.
-        </p>
-        <div class="math-box">
-          <div class="math-formula">
-            $$P_{\text{patagonia}} = \frac{\sum_{\text{box}} P(\phi, \lambda) \cos\phi}{\sum_{\text{box}} \cos\phi} \quad [\text{hPa}]$$
+          <div class="skill-cards-grid">
+            <div class="skill-card">
+              <h4>🎯 RMSE (Error Cuadrático Medio)</h4>
+              <p>Mide la magnitud promedio del error en la presión central en hPa. Penaliza errores grandes.</p>
+            </div>
+            <div class="skill-card">
+              <h4>⚖️ BIAS (Sesgo Medio)</h4>
+              <p>Indica si el modelo sobrestima (+) o subestima (-) sistemáticamente la presión del APS.</p>
+            </div>
+            <div class="skill-card">
+              <h4>📈 Correlación de Pearson (r)</h4>
+              <p>Evalúa si el modelo reproduce la sincronía del ciclo sinóptico y estacional (1.0 = perfecta).</p>
+            </div>
+            <div class="skill-card">
+              <h4>🧭 Error Espacial y Willmott (d)</h4>
+              <p>Distancia ortodrómica media en km entre centros predicho y real. El índice <em>d</em> (0 a 1) resume la
+                habilidad global.</p>
+            </div>
           </div>
-          <p class="math-explanation">
-            Presiones medias sostenidas por encima de \(1018.0\text{ hPa}\) en este cuadrante señalan la invasión de una dorsal cálida de bloqueo, forzando estabilidad atmosférica extrema, despeje radiativo y gatillando olas de calor marinas en la Patagonia.
-          </p>
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- Pie de Página Institucional -->
-  <footer class="footer">
-    <div class="footer-content">
-      <div class="footer-left">
-        <p><strong>Laboratorio de Oceanografía Física (LOFA)</strong></p>
-        <p>Instituto de Ciencias Marinas y Limnológicas — Universidad Austral de Chile (UACh)</p>
-        <p class="footer-copy">Distribuido bajo licencia de software libre <strong>GNU AGPLv3</strong>. Código auditable
-          y reproducible.</p>
-      </div>
-      <div class="footer-links">
-        <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh" target="_blank" rel="noopener">GitHub LOFA</a>
-        <button id="footerMethodologyBtn" class="footer-link-btn">Metodología</button>
-        <button id="footerCitationBtn" class="footer-link-btn">Cómo Citar</button>
+    <!-- Modal 8: Morfología, Par Dinámico y Desacople Núcleo–Centroide (LOFA - UACh) -->
+    <div id="modalMorphologyOverlay" class="science-modal-overlay">
+      <div class="science-modal-container" style="max-width: 850px;">
+        <div class="science-modal-header">
+          <h2 class="science-modal-title"><span>📐</span> Morfología y Masa del Anticiclón (A<sub>1020</sub> e
+            I<sub>vol</sub>)</h2>
+          <button class="modal-close-btn" data-close="modalMorphologyOverlay" aria-label="Cerrar modal">✕</button>
+        </div>
+        <div class="science-modal-body">
+          <p style="margin-bottom: 1rem; color: #cbd5e1;">
+            La intensidad escalar de presión (\(P_{\max}\)) es insuficiente para describir el impacto climático del APS.
+            Siguiendo la metodología desarrollada en el LOFA-UACh por el <strong>Dr. José Garcés Vargas</strong>, se
+            calculan variables de estado dimensional y energético sobre la columna marina:
+          </p>
+
+          <div class="math-box">
+            <div class="math-formula">
+              $$A_{1020} = \frac{1}{10^6} \sum_{\text{mar}, P \ge 1020} dA(\phi) \quad \left[10^6\text{ km}^2\right]$$
+            </div>
+            <div class="math-formula" style="margin-top: 0.5rem; color: #fbbf24;">
+              $$I_{\text{vol}} = \frac{1}{10^6} \sum_{\text{mar}} \max(P - 1020.0, \, 0.0) \cdot dA(\phi) \quad
+              \left[\text{hPa} \cdot 10^6\text{ km}^2\right]$$
+            </div>
+            <div class="math-formula" style="margin-top: 0.5rem; color: #34d399;">
+              $$\bar{H}_{\text{eff}} = \frac{I_{\text{vol}}}{A_{1020}} \quad [\text{hPa}]$$
+            </div>
+            <p class="math-explanation">
+              Donde \(dA(\phi) = R_{\oplus}^2 \cos\phi \Delta\phi \Delta\lambda\) es el elemento diferencial esférico.
+              El área \(A_{1020}\) presenta un mínimo marcado en mayo (\(&lt; 1.0\times 10^6\text{ km}^2\)) y un máximo
+              en primavera austral (\(&gt; 7.5\times 10^6\text{ km}^2\)).
+            </p>
+          </div>
+        </div>
       </div>
     </div>
-  </footer>
 
-  <!-- Scripts del Dashboard con versión para evitar caché local -->
-  <script src="js/model_selector.js?v=5.0"></script>
-  <script src="js/grid_store.js?v=5.0"></script>
-  <script src="js/maps.js?v=5.0"></script>
-  <script src="js/charts.js?v=5.0"></script>
-  <script src="js/main.js?v=5.0"></script>
+    <!-- Modal 9: Vector Geodésico de Desacople y Regímenes Sinópticos -->
+    <div id="modalDecouplingOverlay" class="science-modal-overlay">
+      <div class="science-modal-container" style="max-width: 850px;">
+        <div class="science-modal-header">
+          <h2 class="science-modal-title"><span>🧭</span> Vector de Desacople Morfológico (D<sub>nc</sub> y Rumbo θ)
+          </h2>
+          <button class="modal-close-btn" data-close="modalDecouplingOverlay" aria-label="Cerrar modal">✕</button>
+        </div>
+        <div class="science-modal-body">
+          <p style="margin-bottom: 1rem; color: #cbd5e1;">
+            Cuando ondas planetarias de Rossby deforman el domo barométrico, el centro de gravedad (\(\diamond\)) se
+            disocia del vértice de máxima presión (\(+\)). El vector de desacople diagnostica objetivamente el régimen
+            sinóptico:
+          </p>
+          <div class="math-box">
+            <div class="math-formula">
+              $$D_{nc} = 2 R_{\oplus} \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) +
+              \cos\phi_{\max}\cos\phi_c \sin^2\left(\frac{\Delta\lambda}{2}\right)}\right) \quad [\text{km}]$$
+            </div>
+            <p class="math-explanation">
+              • <strong>D<sub>nc</sub> &lt; 300 km:</strong> Régimen Concéntrico Simétrico (típico de verano
+              austral).<br>
+              • <strong>D<sub>nc</sub> ≥ 300 km con θ ∈ [30°, 120°]:</strong> Cuña Costera / Compresión hacia Chile
+              Central.<br>
+              • <strong>D<sub>nc</sub> ≥ 300 km con θ ∈ [120°, 210°]:</strong> Bloqueo Patagónico Austral (Rex
+              Blocking).
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 10: Monitoreo en Caja Norpatagonia -->
+    <div id="modalPatagoniaOverlay" class="science-modal-overlay">
+      <div class="science-modal-container" style="max-width: 800px;">
+        <div class="science-modal-header">
+          <h2 class="science-modal-title"><span>🏔️</span> Monitoreo Barométrico en Caja Norpatagonia</h2>
+          <button class="modal-close-btn" data-close="modalPatagoniaOverlay" aria-label="Cerrar modal">✕</button>
+        </div>
+        <div class="science-modal-body">
+          <p style="margin-bottom: 1rem; color: #cbd5e1;">
+            La Caja Norpatagonia \([-45.0^\circ\text{S}, -41.0^\circ\text{S}] \times [-78.0^\circ\text{W},
+            -72.0^\circ\text{W}]\) cubre la entrada al Golfo de Penas, Chiloé y los fiordos patagónicos.
+          </p>
+          <div class="math-box">
+            <div class="math-formula">
+              $$P_{\text{patagonia}} = \frac{\sum_{\text{box}} P(\phi, \lambda) \cos\phi}{\sum_{\text{box}} \cos\phi}
+              \quad [\text{hPa}]$$
+            </div>
+            <p class="math-explanation">
+              Presiones medias sostenidas por encima de \(1018.0\text{ hPa}\) en este cuadrante señalan la invasión de
+              una dorsal cálida de bloqueo, forzando estabilidad atmosférica extrema, despeje radiativo y gatillando
+              olas de calor marinas en la Patagonia.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pie de Página Institucional -->
+    <footer class="footer">
+      <div class="footer-content">
+        <div class="footer-left">
+          <p><strong>Laboratorio de Oceanografía Física (LOFA)</strong></p>
+          <p>Instituto de Ciencias Marinas y Limnológicas — Universidad Austral de Chile (UACh)</p>
+          <p class="footer-copy">Distribuido bajo licencia de software libre <strong>GNU AGPLv3</strong>. Código
+            auditable
+            y reproducible.</p>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh" target="_blank" rel="noopener">GitHub
+            LOFA</a>
+          <button id="footerMethodologyBtn" class="footer-link-btn">Metodología</button>
+          <button id="footerCitationBtn" class="footer-link-btn">Cómo Citar</button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Scripts del Dashboard con versión para evitar caché local -->
+    <script src="js/model_selector.js?v=5.4"></script>
+    <script src="js/grid_store.js?v=5.4"></script>
+    <script src="js/maps.js?v=5.4"></script>
+    <script src="js/charts.js?v=5.4"></script>
+    <script src="js/main.js?v=5.4"></script>
 </body>
 
 </html>

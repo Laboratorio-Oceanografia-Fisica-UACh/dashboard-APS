@@ -51,6 +51,7 @@ from pipeline.spatial_geometry import (
     compute_cell_areas_km2,
     download_and_load_natural_earth_10m,
     generate_ocean_mask_10m,
+    normalized_convolution_ocean,
 )
 
 # Dominio de descarga CDS en formato [norte, oeste, sur, este].
@@ -222,11 +223,11 @@ def _daily_frames_from_netcdf(nc_path, land_union):
 
         if time_values.size > 0:
             last_grid = daily.isel({time_dim: -1})
-            sampled = last_grid.isel(
-                latitude=slice(None, None, WEB_GRID_STRIDE),
-                longitude=slice(None, None, WEB_GRID_STRIDE),
-            ).compute()
-            sampled_values = np.asarray(sampled.values, dtype=float)
+            raw_full = np.asarray(last_grid.values, dtype=float)
+            smoothed_full = normalized_convolution_ocean(
+                raw_full, ocean_mask, sigma=1.0
+            )
+            sampled_values = smoothed_full[::WEB_GRID_STRIDE, ::WEB_GRID_STRIDE]
             mean_value = float(np.nanmean(sampled_values))
             if not np.isfinite(mean_value):
                 raise ValueError(
@@ -235,12 +236,13 @@ def _daily_frames_from_netcdf(nc_path, land_union):
             grid_payload = build_grid_document(
                 model_id="era5_reanalysis",
                 date=str(time_values[-1])[:10],
-                lats=sampled["latitude"].values,
-                lons=sampled["longitude"].values,
+                lats=lats[::WEB_GRID_STRIDE],
+                lons=lons[::WEB_GRID_STRIDE],
                 slp=sampled_values,
-                anomaly=sampled_values - mean_value,
+                anomaly=None,
                 forecast_hour=None,
-                anomaly_reference="domain_spatial_mean",
+                anomaly_reference="domain_spatial_mean_client",
+                compact=True,
             )
 
     return rows, grid_payload

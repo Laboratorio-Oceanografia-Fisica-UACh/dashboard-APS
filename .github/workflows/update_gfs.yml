@@ -48,17 +48,26 @@ jobs:
           pip install -r pipeline/requirements.txt
 
       - name: Descargar pronóstico GFS (+7 días)
+        id: gfs_download
         continue-on-error: true
         run: python pipeline/download_gfs_forecast.py --archive --strict
 
       - name: Construir payload web desde la caché
+        if: steps.gfs_download.outcome == 'success'
         run: python pipeline/build_dashboard.py --from-cache --active-start-year 1993
 
       - name: Verificar GFS contra ERA5
+        if: steps.gfs_download.outcome == 'success'
         continue-on-error: true
         run: python pipeline/verify_gfs_forecast.py
 
+      - name: Avisar si GFS falló sin corromper datos previos
+        if: steps.gfs_download.outcome != 'success'
+        run: |
+          echo "::warning::La descarga GFS falló; se preserva íntegro el ciclo previo y se omite commit."
+
       - name: Registrar cambios de datos procesados
+        if: steps.gfs_download.outcome == 'success'
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action Bot - LOFA"
@@ -72,6 +81,20 @@ jobs:
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
+
+      - name: Verificar manifiesto 2D y límite de 1 GB de GitHub Pages
+        run: |
+          set -euo pipefail
+          if [ ! -f web/data/grids/manifest.json ]; then
+            echo "::error::Falta web/data/grids/manifest.json; se aborta el despliegue para evitar mapas vacíos."
+            exit 1
+          fi
+          BYTES=$(du -sb web | cut -f1)
+          echo "Tamaño total de web/: ${BYTES} bytes ($(awk "BEGIN {printf \"%.2f\", ${BYTES}/1048576}") MiB)"
+          if [ "$BYTES" -ge 1000000000 ]; then
+            echo "::error::El sitio web/ (${BYTES} bytes) alcanza o supera el límite duro de 1 GB de GitHub Pages."
+            exit 1
+          fi
 
       - name: Subir artefacto web
         uses: actions/upload-pages-artifact@v3

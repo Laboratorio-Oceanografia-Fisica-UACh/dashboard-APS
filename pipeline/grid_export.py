@@ -6,15 +6,19 @@ Licencia: GNU AGPLv3
 
 Contrato:
 - Un documento JSON por model_id/fecha en web/data/grids/.
+- Formato compacto por defecto: uint16le_b64_v1 (escala 0.01 hPa, offset 900 hPa,
+  centinela 65535 para celdas terrestres/nulas), sin matriz anomaly redundante.
+- Compatibilidad de lectura/validación con formato matricial legado (json_matrix_v1).
 - Manifiesto con claves model_id -> date -> metadatos del archivo.
-- Validación estricta de dimensiones, finitud y coherencia model_id/date.
-- Ningún valor sintético: las celdas ausentes se publican como null.
+- Ningún valor sintético: las celdas ausentes se publican como 65535 / null.
 """
 
+import base64
 import datetime
 import json
 import math
 import re
+import struct
 from pathlib import Path
 
 from pipeline.file_utils import atomic_json_dump
@@ -23,6 +27,15 @@ from pipeline.paths import resolve_project_path
 SCHEMA_VERSION = 1
 DEFAULT_GRIDS_DIR = "web/data/grids"
 MANIFEST_NAME = "manifest.json"
+
+COMPACT_ENCODING = "uint16le_b64_v1"
+LEGACY_ENCODING = "json_matrix_v1"
+SLP_SCALE = 0.01
+SLP_OFFSET = 900.0
+SLP_NODATA = 65535
+SLP_MIN_VALID = 900.0
+SLP_MAX_VALID = 1055.34
+
 _MODEL_RE = re.compile(r"^[a-z0-9_]+$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -39,6 +52,11 @@ def _is_finite_number(value):
         and not isinstance(value, bool)
         and math.isfinite(float(value))
     )
+
+
+def _as_list(value):
+    """Convierte arrays tipo numpy a listas nativas."""
+    return value.tolist() if hasattr(value, "tolist") else value
 
 
 def _validate_vector(name, values, minimum=2):
@@ -61,9 +79,120 @@ def _validate_matrix(name, matrix, n_rows, n_cols):
                 raise ValueError(f"{name} contiene valores no numéricos o no finitos")
 
 
+def _validate_encoding_params(scale, offset, nodata):
+    """Valida los parámetros de cuantización uint16."""
+    if not _is_finite_number(scale) or float(scale) <= 0.0:
+        raise ValueError(f"slp_scale inválido: {scale!r}")
+    if not _is_finite_number(offset):
+        raise ValueError(f"slp_offset inválido: {offset!r}")
+    if isinstance(nodata, bool) or not isinstance(nodata, int) or not (0 <= nodata <= 65535):
+        raise ValueError(f"slp_nodata inválido: {nodata!r}")
+
+
+def encode_slp(slp_matrix, scale=SLP_SCALE, offset=SLP_OFFSET, nodata=SLP_NODATA):
+    """
+    Cuantiza una matriz 2D de presión marina (hPa) a uint16 little-endian y la
+    codifica en Base64 ASCII. Celdas None/NaN/inf se codifican como ``nodata``.
+    Rechaza presiones fuera del rango físico admitido para presión marina
+    [SLP_MIN_VALID, SLP_MAX_VALID] intersectado con el rango representable
+    [offset, offset + (nodata - 1) * scale]; nunca recorta en silencio.
+    """
+    _validate_encoding_params(scale, offset, nodata)
+    scale_f = float(scale)
+    offset_f = float(offset)
+    min_valid = max(offset_f, SLP_MIN_VALID)
+    max_valid = min(offset_f + (nodata - 1) * scale_f, SLP_MAX_VALID)
+
+    rows = _as_list(slp_matrix)
+    if not isinstance(rows, list) or len(rows) < 2:
+        raise ValueError("slp_matrix debe tener al menos 2 filas")
+
+    n_cols = None
+    flat_codes = []
+
+    for row_raw in rows:
+        row = _as_list(row_raw)
+        if not isinstance(row, list) or len(row) < 2:
+            raise ValueError("Cada fila de slp_matrix debe tener al menos 2 columnas")
+        if n_cols is None:
+            n_cols = len(row)
+        elif len(row) != n_cols:
+            raise ValueError(f"slp_matrix irregular: fila de {len(row)} columnas, esperado {n_cols}")
+
+        for value in row:
+            if value is None:
+                flat_codes.append(nodata)
+                continue
+            if isinstance(value, bool):
+                raise ValueError("slp_matrix contiene valores booleanos no permitidos")
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Valor no numérico en slp_matrix: {value!r}") from exc
+
+            if not math.isfinite(number):
+                flat_codes.append(nodata)
+                continue
+
+            if number < min_valid - 1e-9 or number > max_valid + 1e-9:
+                raise ValueError(
+                    f"Presión fuera de rango codificable [{min_valid:.2f}, {max_valid:.2f}] hPa: {number}"
+                )
+
+            code = int(round((number - offset_f) / scale_f))
+            if code < 0:
+                code = 0
+            elif code >= nodata:
+                code = nodata - 1
+            flat_codes.append(code)
+
+    packed = struct.pack(f"<{len(flat_codes)}H", *flat_codes)
+    return base64.b64encode(packed).decode("ascii")
+
+
+def decode_slp(slp_b64, n_rows, n_cols, scale=SLP_SCALE, offset=SLP_OFFSET, nodata=SLP_NODATA):
+    """
+    Decodifica una cadena Base64 uint16 little-endian a una matriz Python
+    ``n_rows x n_cols`` con floats redondeados a 2 decimales y ``None`` en ``nodata``.
+    """
+    _validate_encoding_params(scale, offset, nodata)
+    if isinstance(n_rows, bool) or not isinstance(n_rows, int) or n_rows < 2:
+        raise ValueError(f"n_rows inválido: {n_rows!r}")
+    if isinstance(n_cols, bool) or not isinstance(n_cols, int) or n_cols < 2:
+        raise ValueError(f"n_cols inválido: {n_cols!r}")
+    if not isinstance(slp_b64, str) or not slp_b64:
+        raise ValueError("slp_b64 debe ser una cadena Base64 no vacía")
+
+    try:
+        raw = base64.b64decode(slp_b64, validate=True)
+    except Exception as exc:
+        raise ValueError(f"slp_b64 no es Base64 válido: {exc}") from exc
+
+    expected_bytes = n_rows * n_cols * 2
+    if len(raw) != expected_bytes:
+        raise ValueError(
+            f"slp_b64 tiene {len(raw)} bytes; se esperaban {expected_bytes} bytes para {n_rows}x{n_cols}"
+        )
+
+    codes = struct.unpack(f"<{n_rows * n_cols}H", raw)
+    scale_f = float(scale)
+    offset_f = float(offset)
+
+    matrix = []
+    idx = 0
+    for _ in range(n_rows):
+        row = []
+        for _ in range(n_cols):
+            code = codes[idx]
+            idx += 1
+            row.append(None if code == nodata else round(offset_f + code * scale_f, 2))
+        matrix.append(row)
+    return matrix
+
+
 def validate_grid_document(document):
     """
-    Valida el contrato completo de una rejilla 2D.
+    Valida el contrato completo de una rejilla 2D (compacta uint16le_b64_v1 o matricial legada).
     Lanza ValueError con un mensaje explícito si algo no cumple.
     """
     if not isinstance(document, dict):
@@ -78,10 +207,29 @@ def validate_grid_document(document):
 
     lats = document.get("lats")
     lons = document.get("lons")
-    slp = document.get("slp")
     _validate_vector("lats", lats)
     _validate_vector("lons", lons)
-    _validate_matrix("slp", slp, len(lats), len(lons))
+
+    has_compact_marker = ("slp_encoding" in document) or ("slp_b64" in document)
+    if has_compact_marker:
+        encoding = document.get("slp_encoding")
+        if encoding != COMPACT_ENCODING:
+            raise ValueError(f"slp_encoding no soportado: {encoding!r}")
+        scale = document.get("slp_scale", SLP_SCALE)
+        offset = document.get("slp_offset", SLP_OFFSET)
+        nodata = document.get("slp_nodata", SLP_NODATA)
+        decode_slp(
+            document.get("slp_b64"),
+            len(lats),
+            len(lons),
+            scale=scale,
+            offset=offset,
+            nodata=nodata,
+        )
+    elif "slp" in document:
+        _validate_matrix("slp", document.get("slp"), len(lats), len(lons))
+    else:
+        raise ValueError("La rejilla debe contener 'slp_b64' (compacto) o 'slp' (matricial)")
 
     anomaly = document.get("anomaly")
     if anomaly is not None:
@@ -92,11 +240,6 @@ def validate_grid_document(document):
         raise ValueError("forecast_hour debe ser entero o null")
 
     return True
-
-
-def _as_list(value):
-    """Convierte arrays tipo numpy a listas nativas."""
-    return value.tolist() if hasattr(value, "tolist") else value
 
 
 def _round_vector(values, digits=2):
@@ -125,33 +268,75 @@ def _round_matrix(matrix, digits=2):
     return result
 
 
-def build_grid_document(model_id, date, lats, lons, slp, anomaly=None,
-                        forecast_hour=None, anomaly_reference=None):
+def build_grid_document(
+    model_id,
+    date,
+    lats,
+    lons,
+    slp,
+    anomaly=None,
+    forecast_hour=None,
+    anomaly_reference=None,
+    compact=True,
+):
     """
     Construye un documento de rejilla canónico a partir de arrays reales.
-    No interpola, no rellena y no inventa celdas.
+    Cuando ``compact=True`` (por defecto), codifica ``slp`` en uint16le_b64_v1
+    y omite la matriz ``anomaly`` redundante (derivada en el cliente).
     """
-    document = {
-        "model_id": str(model_id),
-        "date": str(date),
-        "forecast_hour": int(forecast_hour) if forecast_hour is not None else None,
-        "anomaly_reference": anomaly_reference,
-        "lats": _round_vector(lats),
-        "lons": _round_vector(lons),
-        "slp": _round_matrix(slp),
-        "anomaly": _round_matrix(anomaly) if anomaly is not None else None,
-    }
+    if compact:
+        resolved_ref = (
+            anomaly_reference
+            if anomaly_reference is not None
+            else ("domain_spatial_mean" if anomaly is not None else "domain_spatial_mean_client")
+        )
+        document = {
+            "model_id": str(model_id),
+            "date": str(date),
+            "forecast_hour": int(forecast_hour) if forecast_hour is not None else None,
+            "anomaly_reference": resolved_ref,
+            "lats": _round_vector(lats),
+            "lons": _round_vector(lons),
+            "slp_encoding": COMPACT_ENCODING,
+            "slp_scale": SLP_SCALE,
+            "slp_offset": SLP_OFFSET,
+            "slp_nodata": SLP_NODATA,
+            "slp_b64": encode_slp(slp),
+        }
+        if anomaly is not None:
+            document["anomaly"] = _round_matrix(anomaly)
+    else:
+        document = {
+            "model_id": str(model_id),
+            "date": str(date),
+            "forecast_hour": int(forecast_hour) if forecast_hour is not None else None,
+            "anomaly_reference": anomaly_reference,
+            "lats": _round_vector(lats),
+            "lons": _round_vector(lons),
+            "slp": _round_matrix(slp),
+            "anomaly": _round_matrix(anomaly) if anomaly is not None else None,
+        }
+
     validate_grid_document(document)
     return document
 
 
 def normalize_grid_document(document, model_id="era5_reanalysis"):
     """
-    Normaliza documentos nuevos o legados (current_slp/current_anomaly).
-    El documento legado debe traer 'date', 'lats', 'lons' y 'current_slp'.
+    Normaliza documentos compactos (uint16le_b64_v1), matriciales o legados
+    (current_slp/current_anomaly).
     """
     if not isinstance(document, dict):
         raise ValueError("La rejilla debe ser un objeto JSON")
+
+    if "slp_b64" in document or document.get("slp_encoding") == COMPACT_ENCODING:
+        candidate = dict(document)
+        if not candidate.get("model_id"):
+            raise ValueError("La rejilla compacta debe incluir model_id")
+        candidate.setdefault("forecast_hour", None)
+        candidate.setdefault("anomaly_reference", "domain_spatial_mean_client")
+        validate_grid_document(candidate)
+        return candidate
 
     if "slp" in document:
         candidate = dict(document)
@@ -167,7 +352,7 @@ def normalize_grid_document(document, model_id="era5_reanalysis"):
     legacy_slp = document.get("current_slp")
     legacy_anomaly = document.get("current_anomaly")
     if legacy_slp is None:
-        raise ValueError("La rejilla no contiene 'slp' ni 'current_slp'")
+        raise ValueError("La rejilla no contiene 'slp_b64', 'slp' ni 'current_slp'")
 
     return build_grid_document(
         model_id=model_id,
@@ -178,6 +363,7 @@ def normalize_grid_document(document, model_id="era5_reanalysis"):
         anomaly=legacy_anomaly,
         forecast_hour=None,
         anomaly_reference="domain_spatial_mean" if legacy_anomaly is not None else None,
+        compact=True,
     )
 
 
@@ -208,6 +394,7 @@ def export_grid_document(document, grids_dir=None):
     date = document["date"]
     relative = Path(model_id) / f"{date}.json"
     target = base / relative
+    encoding = document.get("slp_encoding", LEGACY_ENCODING)
 
     atomic_json_dump(
         document, target,
@@ -221,6 +408,7 @@ def export_grid_document(document, grids_dir=None):
     ).isoformat()
     manifest["grids"].setdefault(model_id, {})[date] = {
         "file": relative.as_posix(),
+        "encoding": encoding,
         "forecast_hour": document.get("forecast_hour"),
         "n_lats": len(document["lats"]),
         "n_lons": len(document["lons"]),
@@ -237,14 +425,11 @@ def export_grid_documents(documents, grids_dir=None, force=False):
     """
     Publica un lote de rejillas reales y actualiza el manifiesto una sola vez.
 
-    Es el equivalente atómico a llamar ``export_grid_document`` en bucle, pero
-    evita reescribir el manifiesto por cada fecha (coste cuadrático en un
-    backfill de miles de días). Las rutas se resuelven contra PROJECT_ROOT y
-    cada documento se valida antes de escribirse.
-
     Si ``force`` es falso, una rejilla ya publicada con resolución mayor o
-    igual no se sustituye: así un backfill reducido no degrada la resolución
-    completa de la ventana operativa reciente.
+    igual Y con la misma codificación (``uint16le_b64_v1``) no se sustituye:
+    así un backfill reducido a 1.0° no degrada la ventana reciente a 0.5°, pero
+    una rejilla antigua sin comprimir (``json_matrix_v1``) sí se migra al
+    formato compacto.
 
     Devuelve ``(escritas, omitidas)``; cada elemento es ``(model_id, date)``.
     """
@@ -261,10 +446,16 @@ def export_grid_documents(documents, grids_dir=None, force=False):
         target = base / relative
         entry = manifest["grids"].get(model_id, {}).get(date)
         existing_rows = entry.get("n_lats", 0) if isinstance(entry, dict) else 0
+        existing_encoding = entry.get("encoding", LEGACY_ENCODING) if isinstance(entry, dict) else None
+        target_encoding = document.get("slp_encoding", LEGACY_ENCODING)
 
-        if (not force and target.exists() and
-                isinstance(existing_rows, int) and
-                existing_rows >= len(document["lats"])):
+        if (
+            not force
+            and target.exists()
+            and isinstance(existing_rows, int)
+            and existing_rows >= len(document["lats"])
+            and existing_encoding == target_encoding
+        ):
             skipped.append((model_id, date))
             continue
 
@@ -275,6 +466,7 @@ def export_grid_documents(documents, grids_dir=None, force=False):
         )
         manifest["grids"].setdefault(model_id, {})[date] = {
             "file": relative.as_posix(),
+            "encoding": target_encoding,
             "forecast_hour": document.get("forecast_hour"),
             "n_lats": len(document["lats"]),
             "n_lons": len(document["lons"]),
@@ -324,3 +516,30 @@ def prune_model_grids(model_id, keep_dates, grids_dir=None):
             indent=2, ensure_ascii=False, allow_nan=False,
         )
     return removed
+
+
+def prune_grids_before(model_id, min_date, grids_dir=None):
+    """
+    Elimina del manifiesto y del disco todas las rejillas de ``model_id`` con
+    fecha estrictamente anterior a ``min_date`` (AAAA-MM-DD), incluyendo
+    archivos huérfanos en ``<grids_dir>/<model_id>/`` que no figurasen en el
+    manifiesto. Devuelve la lista ordenada de fechas eliminadas.
+    """
+    if not isinstance(min_date, str) or not _DATE_RE.match(min_date):
+        raise ValueError(f"min_date inválida (esperado AAAA-MM-DD): {min_date!r}")
+
+    base = _resolve_grids_dir(grids_dir)
+    manifest = load_grid_manifest(base)
+    entries = manifest["grids"].get(model_id, {})
+    keep_dates = [date for date in entries.keys() if date >= min_date]
+    removed_set = set(prune_model_grids(model_id, keep_dates, grids_dir=base))
+
+    model_dir = base / model_id
+    if model_dir.is_dir():
+        for json_file in sorted(model_dir.glob("*.json")):
+            stem = json_file.stem
+            if _DATE_RE.match(stem) and stem < min_date:
+                json_file.unlink()
+                removed_set.add(stem)
+
+    return sorted(removed_set)

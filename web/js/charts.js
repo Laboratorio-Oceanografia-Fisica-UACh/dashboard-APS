@@ -20,7 +20,25 @@ class DashboardCharts {
     this.customEndDate = null;
     this.activeTab = 'phase'; // 'phase', 'timeseries', 'morphology', 'decoupling'
 
+    // Dominio operativo vigente (AGENTS.md §3.1). Se sobrescribe con
+    // metadata.domain del payload para no duplicar la fuente de verdad.
+    this.domain = {
+      lat_north: -10.0,
+      lat_south: -56.0,
+      lon_west: -130.0,
+      lon_east: -70.0
+    };
+
     this.initControls();
+  }
+
+  setDomain(domain) {
+    if (!domain) return;
+    const keys = ['lat_north', 'lat_south', 'lon_west', 'lon_east'];
+    const values = keys.map((k) => Number(domain[k]));
+    if (!values.every(Number.isFinite)) return;
+    this.domain = { ...domain };
+    this.renderPhaseSpaceChart();
   }
 
   initControls() {
@@ -265,14 +283,17 @@ class DashboardCharts {
         title: 'Longitud (°W)',
         color: '#94a3b8',
         gridcolor: 'rgba(255, 255, 255, 0.06)',
-        range: [-120.0, -70.0],
+        range: [
+          Math.min(this.domain.lon_west, this.domain.lon_east),
+          Math.max(this.domain.lon_west, this.domain.lon_east)
+        ],
         zeroline: false
       },
       yaxis: {
         title: 'Latitud (°S)',
         color: '#94a3b8',
         gridcolor: 'rgba(255, 255, 255, 0.06)',
-        range: [-48.0, -18.0],
+        range: [this.domain.lat_south, this.domain.lat_north],
         zeroline: false
       },
       legend: {
@@ -283,19 +304,19 @@ class DashboardCharts {
       },
       annotations: [
         {
-          x: -110, y: -22,
+          x: -122, y: -14,
           text: '<b>Retracción Oceánica</b>',
           showarrow: false,
           font: { size: 10, color: 'rgba(96, 165, 250, 0.5)' }
         },
         {
-          x: -78, y: -22,
+          x: -76, y: -14,
           text: '<b>Cuña Costera (Chile Central)</b>',
           showarrow: false,
           font: { size: 10, color: 'rgba(251, 191, 36, 0.6)' }
         },
         {
-          x: -78, y: -45,
+          x: -76, y: -50,
           text: '<b>Bloqueo Patagónico Austral</b>',
           showarrow: false,
           font: { size: 10, color: 'rgba(248, 113, 113, 0.6)' }

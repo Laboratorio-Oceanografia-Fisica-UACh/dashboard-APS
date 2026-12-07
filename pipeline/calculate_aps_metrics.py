@@ -280,13 +280,28 @@ def extract_latest_spatial_grid(input_dir, df):
         if daily.sizes.get(time_dim, 0) == 0:
             return None
 
-        # Submuestreo a 0.5° para transferencia web ligera
-        sampled = daily.isel({time_dim: -1}).sel(
-            latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH, 2),
-            longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST, 2),
-        ).compute()
+        # Recorte al dominio del APS en resolución nativa (0.25°) para aplicar
+        # la misma máscara oceánica Natural Earth 10m y la convolución
+        # normalizada marina (sigma=1.0) que el motor V5.3 de métricas.
+        cropped = daily.isel({time_dim: -1}).sel(
+            latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH),
+            longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST),
+        )
+        lats_full = cropped["latitude"].values
+        lons_full = cropped["longitude"].values
 
-        time_values = np.atleast_1d(sampled[time_dim].values)
+        land_union = download_and_load_natural_earth_10m()
+        ocean_mask = generate_ocean_mask_10m(lats_full, lons_full, land_union)
+        raw_full = np.asarray(cropped.values, dtype=float)
+        smoothed_full = normalized_convolution_ocean(raw_full, ocean_mask, sigma=1.0)
+
+        # Submuestreo a 0.5° para transferencia web ligera
+        step = 2
+        sampled_values = smoothed_full[::step, ::step]
+        lat_sub = lats_full[::step]
+        lon_sub = lons_full[::step]
+
+        time_values = np.atleast_1d(cropped[time_dim].values)
         if time_values.size == 0:
             return None
         grid_date = str(time_values[0])[:10]
@@ -303,11 +318,9 @@ def extract_latest_spatial_grid(input_dir, df):
             )
             return None
 
-        lats = [float(round(y, 2)) for y in sampled["latitude"].values]
-        lons = [float(round(x, 2)) for x in sampled["longitude"].values]
-        slp_values = np.asarray(sampled.values, dtype=float)
-        mean_val = float(np.nanmean(slp_values))
-        if not np.isfinite(mean_val):
+        lats = [float(round(y, 2)) for y in lat_sub]
+        lons = [float(round(x, 2)) for x in lon_sub]
+        if not np.any(np.isfinite(sampled_values)):
             return None
 
         return build_grid_document(
@@ -315,10 +328,11 @@ def extract_latest_spatial_grid(input_dir, df):
             date=grid_date,
             lats=lats,
             lons=lons,
-            slp=slp_values,
-            anomaly=slp_values - mean_val,
+            slp=sampled_values,
+            anomaly=None,
             forecast_hour=None,
-            anomaly_reference="domain_spatial_mean",
+            anomaly_reference="domain_spatial_mean_client",
+            compact=True,
         )
 
 
@@ -572,6 +586,7 @@ def build_dashboard_dataset_v53(df, spatial_grid, era5_cache_df=None,
                 "lon_west": TRACK_LON_WEST,
                 "lon_east": TRACK_LON_EAST
             },
+            "domain_version": "extendido_v54",
             "units": {
                 "pressure": "hPa",
                 "coordinates": "grados decimales (WGS84)",
@@ -647,7 +662,10 @@ def main():
     parser.add_argument("--cache-csv", type=str, default="data/processed/era5_daily_aps_metrics.csv",
                         help="Ruta de caché CSV de series diarias. Las rutas relativas se resuelven desde la raíz del proyecto")
     parser.add_argument("--recompute-all", action="store_true", help="Fuerza reprocesamiento completo ignorando caché previa")
-    parser.add_argument("--start-year", type=int, default=None, help="Año de inicio de procesamiento")
+    parser.add_argument(
+        "--start-year", type=int, default=1993,
+        help="Año de inicio de procesamiento (por defecto 1993)",
+    )
     parser.add_argument("--end-year", type=int, default=None, help="Año final de procesamiento")
     parser.add_argument("--active-start-year", type=int, default=1993,
                         help="Primer año publicado en JSON y CSVs web (por defecto 1993)")

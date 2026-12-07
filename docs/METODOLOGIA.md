@@ -46,7 +46,9 @@ Donde $f = 2\Omega \sin\phi < 0$ en el Hemisferio Sur, lo que imprime una circul
 
 ### 2.1 Dominio Geográfico Físico
 Definido por el Dr. José Garcés Vargas para abarcar la celda de subsidencia y sus cuñas hacia el cono sur sin interferencia del frente polar antártico:
-$$\Omega_{\text{track}} = \{ (\phi, \lambda) \mid -48.0^\circ\text{S} \le \phi \le -18.0^\circ\text{S}, \ -120.0^\circ\text{W} \le \lambda \le -70.0^\circ\text{W} \}$$
+$$\Omega_{\text{track}} = \{ (\phi, \lambda) \mid -56.0^\circ\text{S} \le \phi \le -10.0^\circ\text{S}, \ -130.0^\circ\text{W} \le \lambda \le -70.0^\circ\text{W} \}$$
+
+La ampliación del dominio (v5.4) responde a la necesidad de capturar, en una misma ventana continua, la celda de subsidencia subtropical —núcleo climatológico del APS— y los bloqueos o altas de corte australes (*cut-off highs*) que migran hasta el Pasaje de Drake. El frente polar puede penetrar por el borde sur del dominio, por lo que un núcleo detectado en $-56^\circ\text{S}$ se reporta como un posible máximo en el límite del área descargada (censura de borde), no como un error del algoritmo. La ventana operativa es un subconjunto estricto de la descarga ERA5 `[-10, -130, -56, -65]`; el límite oriental efectivo lo impone la máscara oceánica en $-70.5^\circ\text{W}$, de modo que el intervalo $(-70.0^\circ\text{W}, -65.0^\circ\text{W}]$ no se presenta como cubierto por isóbaras.
 
 ### 2.2 Caja de Monitoreo Norpatagonia
 Para diagnosticar la intrusión de dorsales de bloqueo hacia los fiordos y canales chilenos:
@@ -129,11 +131,11 @@ real ya publicada. Para que cualquier fecha del cronograma muestre isóbaras,
 presente en cada NetCDF de ERA5:
 
 1. Se promedia la presión a nivel del mar a resolución diaria y se recorta al
-   dominio físico del APS ($[-48^\circ\text{S}, -18^\circ\text{S}] \times
-   [-120^\circ\text{W}, -70^\circ\text{W}]$).
+   dominio físico del APS ($[-56^\circ\text{S}, -10^\circ\text{S}] \times
+   [-130^\circ\text{W}, -70^\circ\text{W}]$).
 2. La ventana operativa reciente (por defecto, los últimos 90 días disponibles)
-   se publica a $0.5^\circ$ (61×101 celdas); el resto del histórico a $1.0^\circ$
-   (31×51 celdas). No se interpola ni se rellena ninguna fecha ausente.
+   se publica a $0.5^\circ$ (93×121 celdas); el resto del histórico a $1.0^\circ$
+   (47×61 celdas). No se interpola ni se rellena ninguna fecha ausente.
 3. Cada documento se valida contra el contrato de `pipeline/grid_export.py` y
    se escribe de forma atómica, registrándose en
    `web/data/grids/manifest.json`. Un pase reducido posterior no degrada una

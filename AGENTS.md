@@ -111,8 +111,8 @@ The numerical algorithms in `pipeline/` are adapted directly from the reference 
 
 ### 3.1 Spatial Domain & Physical Constants
 ```python
-DOM_LAT_MIN, DOM_LAT_MAX = -48.0, -18.0
-DOM_LON_MIN, DOM_LON_MAX = -120.0, -70.0
+DOM_LAT_MIN, DOM_LAT_MAX = -56.0, -10.0
+DOM_LON_MIN, DOM_LON_MAX = -130.0, -70.0
 P_THRESHOLD = 1020.0       # Enclosing isobars threshold (hPa)
 R_EARTH_KM = 6371.0088     # IUGG Earth mean radius (km)
 
@@ -120,6 +120,16 @@ R_EARTH_KM = 6371.0088     # IUGG Earth mean radius (km)
 PATAGONIA_LAT_MIN, PATAGONIA_LAT_MAX = -45.0, -41.0
 PATAGONIA_LON_MIN, PATAGONIA_LON_MAX = -78.0, -72.0
 ```
+
+> **Domain note (v5.4):** The operative domain is
+> `[-56°S, -10°S] × [-130°W, -70°W]` (185×261 native cells at 0.25°), a strict
+> subset of the downloaded ERA5 window `[-10, -130, -56, -65]` (verified on all
+> 87 NetCDF files, 1940–2026). The effective eastern limit is the ocean mask at
+> **-70.5°W** (§3.7): the interval (-70.0, -65.0] contains no valid oceanic
+> cells and must not be presented as covered by isobars. The northern, southern
+> and western edges coincide with the raw NetCDF bounds; a core landing on them
+> indicates a pressure maximum at the edge of the downloaded area, not an
+> algorithm error.
 
 ### 3.2 Subgrid 2D Continuous Parabolic Peak (`fit_quadratic_2d`)
 Locates the continuous baric peak $(\lambda_{\text{core}}, \phi_{\text{core}}, P_{\max})$ on a $5 \times 5$ cell window ($w=2$) around the discrete maximum $(x_0, y_0)$:

@@ -47,7 +47,11 @@ from pipeline.grid_export import (
     prune_model_grids,
 )
 from pipeline.paths import resolve_project_path
-from pipeline.spatial_geometry import download_and_load_natural_earth_10m
+from pipeline.spatial_geometry import (
+    download_and_load_natural_earth_10m,
+    generate_ocean_mask_10m,
+    normalized_convolution_ocean,
+)
 
 # Dominio amplio de descarga GFS (recorte posterior al dominio ERA5)
 LAT_NORTH = -10
@@ -152,17 +156,28 @@ def get_latest_gfs_cycle(timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
         if not dates:
             raise ValueError("No se encontraron carpetas de GFS en el servidor.")
 
-        latest_date_folder = dates[-1].replace("gfs.", "")
-        for cycle in ["18", "12", "06", "00"]:
-            check_url = (
-                f"{NOMADS_BASE}/cgi-bin/filter_gfs_0p25.pl"
-                f"?dir=%2Fgfs.{latest_date_folder}%2F{cycle}%2Fatmos"
-            )
-            result = _request_with_retries(check_url, timeout=timeout, retries=1)
-            if result is not None and "gfs.t" in result.text:
-                return latest_date_folder, cycle
+        candidate_dates = list(reversed(dates[-2:]))
+        max_step_tag = f"f{FORECAST_HOURS[-1]:03d}"
+        for folder in candidate_dates:
+            date_token = folder.replace("gfs.", "")
+            for cycle in ["18", "12", "06", "00"]:
+                check_url = (
+                    f"{NOMADS_BASE}/cgi-bin/filter_gfs_0p25.pl"
+                    f"?dir=%2Fgfs.{date_token}%2F{cycle}%2Fatmos"
+                )
+                result = _request_with_retries(check_url, timeout=timeout, retries=1)
+                if result is None:
+                    continue
+                marker = f"gfs.t{cycle}z.pgrb2.0p25.{max_step_tag}"
+                if marker in result.text:
+                    return date_token, cycle
+                if "gfs.t" in result.text:
+                    print(
+                        f"⏭️  Ciclo {date_token} {cycle}Z aún incompleto en NOMADS "
+                        f"(falta {max_step_tag}); buscando ciclo completo previo."
+                    )
 
-        previous = dates[-2].replace("gfs.", "") if len(dates) >= 2 else latest_date_folder
+        previous = dates[-2].replace("gfs.", "") if len(dates) >= 2 else dates[-1].replace("gfs.", "")
         return previous, "00"
     except Exception as error:
         print(f"[AVISO] Error consultando ciclos ({error}). Usando ciclo estimado.")
@@ -216,30 +231,35 @@ def _load_cropped_pressure(grib_path):
 
 def _extract_metrics_and_grid(grib_path, land_union, valid_date, forecast_hour):
     """
-    Calcula métricas V5.3 y construye el documento de rejilla 2D real.
-    No genera anomalías GFS: no existe una climatología 2D cargada en este flujo.
+    Calcula métricas V5.3 y construye el documento de rejilla 2D real aplicando
+    máscara oceánica Natural Earth 10m (null en tierra) y convolución normalizada
+    coherente con compute_daily_aps_metrics.
     """
     pressure, lats, lons = _load_cropped_pressure(grib_path)
     if pressure.size == 0:
         return None, None
 
+    ocean_mask = generate_ocean_mask_10m(lats, lons, land_union)
     metrics = compute_daily_aps_metrics(
         pressure, lats, lons,
         land_union=land_union,
+        ocean_mask=ocean_mask,
         sigma=1.0,
     )
     if metrics is None:
         return None, None
 
+    smoothed = normalized_convolution_ocean(pressure, ocean_mask, sigma=1.0)
     grid_document = build_grid_document(
         model_id="noaa_gfs_forecast",
         date=valid_date,
         lats=lats,
         lons=lons,
-        slp=pressure,
+        slp=smoothed,
         anomaly=None,
         forecast_hour=forecast_hour,
-        anomaly_reference=None,
+        anomaly_reference="domain_spatial_mean_client",
+        compact=True,
     )
     return metrics, grid_document
 
@@ -281,12 +301,14 @@ def fetch_gfs_forecast_steps(date_str, cycle_str, output_dir, land_union,
                              retries=MAX_RETRIES):
     """
     Descarga y procesa los pasos de pronóstico de 0 a 168 horas (7 días).
-    Devuelve un diccionario con todas las métricas V5.3 por paso.
+    Acumula métricas y rejillas 2D en memoria y solo publica al pasar la
+    validación completa (garantía transaccional ciclo ↔ rejillas).
     """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     forecast = {field: [] for field in FORECAST_FIELDS}
+    pending_grids = []
     failed_steps = []
     base_time = datetime.datetime.strptime(f"{date_str} {cycle_str}", "%Y%m%d %H")
 
@@ -321,13 +343,7 @@ def fetch_gfs_forecast_steps(date_str, cycle_str, output_dir, land_union,
             failed_steps.append(f_step)
             continue
 
-        try:
-            export_grid_document(grid_document)
-        except Exception as error:
-            print(f"⚠️  No se pudo publicar la rejilla 2D de f{f_str}: {error}")
-            failed_steps.append(f_step)
-            continue
-
+        pending_grids.append(grid_document)
         forecast["dates"].append(valid_date)
         forecast["forecast_hours"].append(f_step)
         for field in FORECAST_FIELDS:
@@ -357,7 +373,11 @@ def fetch_gfs_forecast_steps(date_str, cycle_str, output_dir, land_union,
             f"Modo estricto: fallaron los pasos {failed_steps} aunque hay {n_steps} válidos."
         )
 
-    # Solo un ciclo completo puede retirar fechas del manifiesto anterior.
+    # Publicación transaccional: solo tras validar el ciclo se escriben las
+    # rejillas 2D en disco y se poda el ciclo anterior.
+    for grid_document in pending_grids:
+        export_grid_document(grid_document)
+
     if not failed_steps and n_steps == len(FORECAST_HOURS):
         removed = prune_model_grids("noaa_gfs_forecast", forecast["dates"])
         if removed:

@@ -23,6 +23,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from pipeline.aps_metrics import (
+    TRACK_LAT_NORTH,
+    TRACK_LAT_SOUTH,
+    TRACK_LON_EAST,
+    TRACK_LON_WEST,
+)
 from pipeline.file_utils import atomic_json_dump
 from pipeline.paths import resolve_project_path
 
@@ -48,14 +54,14 @@ CLIMATOLOGY_COLUMNS = {
 # Rangos físicos admisibles para las medias mensuales publicadas.
 PHYSICAL_RANGES = {
     "p_max": (980.0, 1060.0),
-    "lat_core": (-50.0, -16.0),
-    "lon_core": (-122.0, -68.0),
-    "lat_centroid": (-50.0, -16.0),
-    "lon_centroid": (-122.0, -68.0),
+    "lat_core": (-58.0, -8.0),
+    "lon_core": (-132.0, -68.0),
+    "lat_centroid": (-58.0, -8.0),
+    "lon_centroid": (-132.0, -68.0),
     "area_1020": (0.0, 50.0),
     "vol_integral": (0.0, 500.0),
     "h_eff": (0.0, 50.0),
-    "dist_decoupling_km": (0.0, 6000.0),
+    "dist_decoupling_km": (0.0, 8000.0),
     "azimuth_deg": (0.0, 360.0),
     "p_patagonia": (950.0, 1060.0),
 }
@@ -132,6 +138,13 @@ def compute_monthly_climatology(df, start_year=DEFAULT_START_YEAR,
         "source_columns": CLIMATOLOGY_COLUMNS,
         "circular_azimuth": True,
         "version": "5.3",
+        "domain_version": "extendido_v54",
+        "domain": {
+            "lat_north": TRACK_LAT_NORTH,
+            "lat_south": TRACK_LAT_SOUTH,
+            "lon_west": TRACK_LON_WEST,
+            "lon_east": TRACK_LON_EAST,
+        },
     }
     return monthly
 
@@ -179,7 +192,49 @@ def load_wmo_climatology(path=None):
     if len(climatology["months"]) != 12:
         raise ValueError(f"La climatología de {path} no contiene 12 meses.")
 
+    _validate_climatology_domain(climatology, path)
+
     return climatology
+
+
+def _validate_climatology_domain(climatology, path):
+    """
+    Verifica que la climatología se haya calculado con el dominio operativo
+    vigente (AGENTS.md §3.1). Una climatología de un dominio anterior alteraría
+    los rangos físicos y la coherencia de las anomalías publicadas.
+    """
+    metadata = climatology.get("metadata") or {}
+    domain = metadata.get("domain")
+    expected = {
+        "lat_north": TRACK_LAT_NORTH,
+        "lat_south": TRACK_LAT_SOUTH,
+        "lon_west": TRACK_LON_WEST,
+        "lon_east": TRACK_LON_EAST,
+    }
+
+    if domain is None:
+        print(
+            f"[AVISO] La climatología de {path} no declara 'metadata.domain'; "
+            "se asume el dominio vigente. Regenérela con: "
+            "./venv/bin/python pipeline/compute_climatology.py "
+            "--start-year 1994 --end-year 2023"
+        )
+        return
+
+    normalized = {}
+    for key, expected_value in expected.items():
+        try:
+            normalized[key] = float(domain.get(key))
+        except (TypeError, ValueError):
+            normalized[key] = None
+
+    if normalized != {key: float(value) for key, value in expected.items()}:
+        raise ValueError(
+            f"Climatología generada con otro dominio en {path}: {normalized}. "
+            f"El dominio vigente es {expected}. Regenérela con "
+            "./venv/bin/python pipeline/compute_climatology.py "
+            "--start-year 1994 --end-year 2023"
+        )
 
 
 def generate_doy_climatology_series(dates_list, climatology=None):

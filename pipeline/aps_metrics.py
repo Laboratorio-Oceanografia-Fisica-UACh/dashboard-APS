@@ -26,9 +26,9 @@ from pipeline.spatial_geometry import (
 )
 
 # Dominio geográfico de seguimiento del APS en el Pacífico Suroriental
-TRACK_LAT_NORTH = -18.0
-TRACK_LAT_SOUTH = -48.0
-TRACK_LON_WEST = -120.0
+TRACK_LAT_NORTH = -10.0
+TRACK_LAT_SOUTH = -56.0
+TRACK_LON_WEST = -130.0
 TRACK_LON_EAST = -70.0
 
 # Caja Norpatagonia para monitoreo de bloqueos y cuñas hacia los fiordos australes

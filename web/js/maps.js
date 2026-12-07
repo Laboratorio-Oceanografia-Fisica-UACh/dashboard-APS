@@ -7,7 +7,8 @@
  * - Trazado de Isobaras Reales (Marching Squares 2D) con Isóbara 1020 hPa destacada.
  * - Delimitación Cartográfica de la Caja Norpatagonia (Monitoreo de Bloqueos).
  * - Libre al 100% de cálculos y capas de surgencia de Bakun.
- * Dominio espacial extendido LOFA: 10°S a 56°S, 130°W a 65°W
+ * Dominio espacial extendido LOFA: 10°S a 56°S, 130°W a 70°W
+ * (límite efectivo: máscara oceánica en 70.5°W)
  * Laboratorio de Oceanografía Física (LOFA) - UACh
  */
 
@@ -43,7 +44,7 @@ class MarchingSquares {
         const z3 = grid[i + 1][j];     // Bottom-Left
 
         if (z0 === null || z1 === null || z2 === null || z3 === null ||
-            isNaN(z0) || isNaN(z1) || isNaN(z2) || isNaN(z3)) {
+          isNaN(z0) || isNaN(z1) || isNaN(z2) || isNaN(z3)) {
           continue;
         }
 
@@ -67,20 +68,31 @@ class MarchingSquares {
         const bottom = [lat1, lon0 + t(z3, z2) * (lon1 - lon0)];
         const left = [lat0 + t(z0, z3) * (lat1 - lat0), lon0];
 
+        const centerVal = 0.25 * (z0 + z1 + z2 + z3);
         switch (cellIndex) {
           case 1: case 14: segments.push([left, bottom]); break;
           case 2: case 13: segments.push([bottom, right]); break;
           case 3: case 12: segments.push([left, right]); break;
           case 4: case 11: segments.push([top, right]); break;
           case 5:
-            segments.push([left, top]);
-            segments.push([bottom, right]);
+            if (centerVal >= level) {
+              segments.push([left, bottom]);
+              segments.push([top, right]);
+            } else {
+              segments.push([left, top]);
+              segments.push([bottom, right]);
+            }
             break;
           case 6: case 9: segments.push([top, bottom]); break;
           case 7: case 8: segments.push([left, top]); break;
           case 10:
-            segments.push([top, right]);
-            segments.push([left, bottom]);
+            if (centerVal >= level) {
+              segments.push([left, top]);
+              segments.push([bottom, right]);
+            } else {
+              segments.push([left, bottom]);
+              segments.push([top, right]);
+            }
             break;
         }
       }
@@ -91,11 +103,13 @@ class MarchingSquares {
 
   /**
    * Conecta segmentos aislados en polilíneas continuas cerradas o abiertas
+   * usando tolerancia estricta de vértice compartido (1e-4°) para evitar saltos
+   * entre contornos paralelos en rejillas GFS 0.25°.
    */
   static stitchSegments(segments) {
     if (segments.length === 0) return [];
 
-    const tolerance = 0.05;
+    const tolerance = 1e-4;
     const polylines = [];
     const used = new Uint8Array(segments.length);
 
@@ -215,12 +229,19 @@ class DashboardMaps {
     this.anomalyLayer = L.layerGroup().addTo(this.anomalyMap);
     this.anomalyGridNotice = this.createGridNotice(this.anomalyMap);
 
-    // 3. Sincronizar encuadre y zoom bidireccional entre ambos mapas
+    // 3. Sincronizar encuadre y zoom bidireccional con guarda anti-reentrancia
+    this._isSyncingMaps = false;
     this.pressureMap.on('move', () => {
+      if (this._isSyncingMaps) return;
+      this._isSyncingMaps = true;
       this.anomalyMap.setView(this.pressureMap.getCenter(), this.pressureMap.getZoom(), { animate: false });
+      this._isSyncingMaps = false;
     });
     this.anomalyMap.on('move', () => {
+      if (this._isSyncingMaps) return;
+      this._isSyncingMaps = true;
       this.pressureMap.setView(this.anomalyMap.getCenter(), this.anomalyMap.getZoom(), { animate: false });
+      this._isSyncingMaps = false;
     });
 
     // 4. Agregar Graticule Geodésico y Referencias Costeras
@@ -268,12 +289,19 @@ class DashboardMaps {
       interactive: false
     };
 
-    const lats = [-20, -30, -40, -50];
+    const lats = [-10, -20, -30, -40, -50];
     const lons = [-70, -80, -90, -100, -110, -120];
+
+    // Fila °W: latitud fija (0.2° al sur del borde norte del dominio, -10°S).
+    // Al igual que el eje °S, son marcadores geográficos y no se reposicionan
+    // nunca: se desplazan con el mapa sin saltos ni desincronización.
+    const LON_LABEL_LAT = -9;
+    // Columna °S desplazada al borde oeste para no chocar con "120°W" en la esquina.
+    const LAT_LABEL_LON = -127.0;
 
     lats.forEach(lat => {
       L.polyline([[lat, -130], [lat, -65]], graticuleStyle).addTo(mapInstance);
-      L.marker([lat, -125], {
+      L.marker([lat, LAT_LABEL_LON], {
         icon: L.divIcon({
           className: 'graticule-label',
           html: `${Math.abs(lat)}°S`,
@@ -286,7 +314,7 @@ class DashboardMaps {
 
     lons.forEach(lon => {
       L.polyline([[-10, lon], [-56, lon]], graticuleStyle).addTo(mapInstance);
-      L.marker([-14, lon], {
+      L.marker([LON_LABEL_LAT, lon], {
         icon: L.divIcon({
           className: 'graticule-label',
           html: `${Math.abs(lon)}°W`,
@@ -317,8 +345,8 @@ class DashboardMaps {
         weight: 1.5,
         interactive: true
       })
-      .bindTooltip(`📍 ${p.name}`, { permanent: false, direction: 'right', className: 'ref-point-tooltip' })
-      .addTo(mapInstance);
+        .bindTooltip(`📍 ${p.name}`, { permanent: false, direction: 'right', className: 'ref-point-tooltip' })
+        .addTo(mapInstance);
     });
   }
 
@@ -333,11 +361,11 @@ class DashboardMaps {
       fillColor: '#a855f7',
       fillOpacity: 0.08
     })
-    .bindTooltip(`<b>Caja Norpatagonia</b><br>[-45°S a -41°S, -78°W a -72°W]<br><small>Monitoreo de Bloqueos y Cuñas en Fiordos</small>`, {
-      sticky: true,
-      direction: 'top'
-    })
-    .addTo(this.patagoniaBoxLayer);
+      .bindTooltip(`<b>Caja Norpatagonia</b><br>[-45°S a -41°S, -78°W a -72°W]<br><small>Monitoreo de Bloqueos y Cuñas en Fiordos</small>`, {
+        sticky: true,
+        direction: 'top'
+      })
+      .addTo(this.patagoniaBoxLayer);
   }
 
   /**
@@ -352,8 +380,8 @@ class DashboardMaps {
     const cLat = Number.isFinite(centLat) ? centLat : coreLat;
     const cLon = Number.isFinite(centLon) ? centLon : coreLon;
     const hasCore = Number.isFinite(coreLat) &&
-                    Number.isFinite(coreLon) &&
-                    Number.isFinite(maxPressure);
+      Number.isFinite(coreLon) &&
+      Number.isFinite(maxPressure);
     const hasCentroid = Number.isFinite(cLat) && Number.isFinite(cLon);
 
     // Etiquetas compartidas por ambos marcadores del Par Dinámico.
@@ -368,7 +396,7 @@ class DashboardMaps {
     const azimuth = extraMetrics.azimuth_deg !== undefined ? extraMetrics.azimuth_deg : null;
 
     if (hasCore && hasCentroid &&
-        (Math.abs(coreLat - cLat) > 0.05 || Math.abs(coreLon - cLon) > 0.05)) {
+      (Math.abs(coreLat - cLat) > 0.05 || Math.abs(coreLon - cLon) > 0.05)) {
       const decouplingLine = L.polyline([[coreLat, coreLon], [cLat, cLon]], {
         color: '#f43f5e',
         weight: 2.5,
@@ -395,15 +423,15 @@ class DashboardMaps {
 
     // 2. Marcador 1: Núcleo Barométrico Continuo Submalla (+)
     if (hasCore) {
-    const coreIcon = L.divIcon({
-      className: 'aps-core-icon',
-      html: `<div class="aps-core-marker" title="Núcleo Continuo (Submalla 2D)">+</div>`,
-      iconSize: [22, 22],
-      iconAnchor: [11, 11]
-    });
+      const coreIcon = L.divIcon({
+        className: 'aps-core-icon',
+        html: `<div class="aps-core-marker" title="Núcleo Continuo (Submalla 2D)">+</div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      });
 
-    this.coreMarker = L.marker([coreLat, coreLon], { icon: coreIcon })
-      .bindPopup(`
+      this.coreMarker = L.marker([coreLat, coreLon], { icon: coreIcon })
+        .bindPopup(`
         <div style="font-family: Outfit, sans-serif; color: #080e1e; padding: 6px; font-size: 13px;">
           ${forecastTag}
           <strong style="color: #d97706; font-size: 14px;">Núcleo Barométrico Submalla (+)</strong><br>
@@ -413,20 +441,20 @@ class DashboardMaps {
           <span style="color: #64748b; font-size: 11px;">Cima continua calculada vía gradiente ∇P = 0 en ventana 5x5</span>
         </div>
       `)
-      .addTo(this.isobarLayer);
+        .addTo(this.isobarLayer);
     }
 
     // 3. Marcador 2: Centroide de Masa Barométrica Adaptativo (◇)
     if (hasCentroid) {
-    const centroidIcon = L.divIcon({
-      className: 'aps-centroid-icon',
-      html: `<div class="aps-centroid-marker" title="Centroide de Masa (Adaptativo)"><span>◇</span></div>`,
-      iconSize: [18, 18],
-      iconAnchor: [9, 9]
-    });
+      const centroidIcon = L.divIcon({
+        className: 'aps-centroid-icon',
+        html: `<div class="aps-centroid-marker" title="Centroide de Masa (Adaptativo)"><span>◇</span></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
 
-    this.centroidMarker = L.marker([cLat, cLon], { icon: centroidIcon })
-      .bindPopup(`
+      this.centroidMarker = L.marker([cLat, cLon], { icon: centroidIcon })
+        .bindPopup(`
         <div style="font-family: Outfit, sans-serif; color: #080e1e; padding: 6px; font-size: 13px;">
           <strong style="color: #0891b2; font-size: 14px;">Centroide Barométrico Adaptativo (◇)</strong><br>
           ${dateNotice}
@@ -436,7 +464,7 @@ class DashboardMaps {
           <span style="color: #64748b; font-size: 11px;">Centro ponderado por sobrepresión con umbral adaptativo flotante</span>
         </div>
       `)
-      .addTo(this.isobarLayer);
+        .addTo(this.isobarLayer);
     }
 
     // 4. Trazado de Isobaras con Marching Squares 2D sobre campo real.
@@ -447,51 +475,55 @@ class DashboardMaps {
       : null;
     this.setGridNotice(this.pressureGridNotice, !hasValidGrid);
 
+    // Niveles sinópticos completos cada 4 hPa (incluye bloqueos extremos >= 1032..1044 hPa)
     const isobarConfig = [
-      { p: 1028, color: '#f59e0b', weight: 2.4, dash: null, highlight: false },
+      { p: 1044, color: '#dc2626', weight: 2.2, dash: null, highlight: false },
+      { p: 1040, color: '#ef4444', weight: 2.2, dash: null, highlight: false },
+      { p: 1036, color: '#f97316', weight: 2.2, dash: null, highlight: false },
+      { p: 1032, color: '#fb923c', weight: 2.2, dash: null, highlight: false },
+      { p: 1028, color: '#a855f7', weight: 2.2, dash: null, highlight: false },
       { p: 1024, color: '#00d2ff', weight: 2.0, dash: null, highlight: false },
       { p: 1020, color: '#f59e0b', weight: 3.2, dash: null, highlight: true }, // ISÓBARA CRÍTICA DESTACADA
       { p: 1016, color: '#0077b6', weight: 1.4, dash: '5, 4', highlight: false },
-      { p: 1012, color: '#475569', weight: 1.1, dash: '3, 4', highlight: false }
+      { p: 1012, color: '#475569', weight: 1.1, dash: '3, 4', highlight: false },
+      { p: 1008, color: '#334155', weight: 1.0, dash: '2, 4', highlight: false }
     ];
 
     isobarConfig.forEach(iso => {
-      if (!field || !Number.isFinite(maxPressure)) return;
-      if (maxPressure >= iso.p - 1.5) {
-        const polylines = MarchingSquares.contour(field.grid, field.lats, field.lons, iso.p);
+      if (!field) return;
+      const polylines = MarchingSquares.contour(field.grid, field.lats, field.lons, iso.p);
 
-        polylines.forEach((poly, polyIdx) => {
-          if (poly.length < 3) return;
+      polylines.forEach((poly) => {
+        if (poly.length < 3) return;
 
-          const polylineObj = L.polyline(poly, {
-            color: iso.color,
-            weight: iso.weight,
-            dashArray: iso.dash,
-            opacity: iso.highlight ? 0.98 : 0.88,
-            smoothFactor: 1.2
-          });
-
-          const tooltipText = iso.highlight ?
-            `⭐ <b>Isóbara Crítica de 1020 hPa</b> (Límite del Domo Barométrico)` :
-            `Isobara ${iso.p} hPa (Marching Squares)`;
-
-          polylineObj.bindTooltip(tooltipText, { permanent: false, direction: 'top', sticky: true });
-          polylineObj.addTo(this.isobarLayer);
-
-          if (polyIdx === 0 && poly.length > 8) {
-            const midPt = poly[Math.floor(poly.length / 2)];
-            L.marker(midPt, {
-              icon: L.divIcon({
-                className: iso.highlight ? 'isobar-label-inline highlighted-1020' : 'isobar-label-inline',
-                html: `${iso.p}`,
-                iconSize: [28, 14],
-                iconAnchor: [14, 7]
-              }),
-              interactive: false
-            }).addTo(this.isobarLayer);
-          }
+        const polylineObj = L.polyline(poly, {
+          color: iso.color,
+          weight: iso.weight,
+          dashArray: iso.dash,
+          opacity: iso.highlight ? 0.98 : 0.88,
+          smoothFactor: 0.8
         });
-      }
+
+        const tooltipText = iso.highlight ?
+          `⭐ <b>Isóbara Crítica de 1020 hPa</b> (Límite del Domo Barométrico)` :
+          `Isobara ${iso.p} hPa (Marching Squares)`;
+
+        polylineObj.bindTooltip(tooltipText, { permanent: false, direction: 'top', sticky: true });
+        polylineObj.addTo(this.isobarLayer);
+
+        if (poly.length > 8) {
+          const midPt = poly[Math.floor(poly.length * 0.35)];
+          L.marker(midPt, {
+            icon: L.divIcon({
+              className: iso.highlight ? 'isobar-label-inline highlighted-1020' : 'isobar-label-inline',
+              html: `${iso.p}`,
+              iconSize: [30, 14],
+              iconAnchor: [15, 7]
+            }),
+            interactive: false
+          }).addTo(this.isobarLayer);
+        }
+      });
     });
 
     // 5. Actualizar badge de coordenadas en cabecera del mapa
@@ -536,16 +568,16 @@ class DashboardMaps {
             dashArray: isPos ? null : '4, 4',
             opacity: 0.85
           })
-          .bindTooltip(`Anomalía ${lvl > 0 ? '+' : ''}${lvl} hPa`, { sticky: true })
-          .addTo(this.anomalyLayer);
+            .bindTooltip(`Anomalía ${lvl > 0 ? '+' : ''}${lvl} hPa`, { sticky: true })
+            .addTo(this.anomalyLayer);
         });
       });
     }
 
     // Marcador de referencia del centro solo con métricas finitas.
     if (Number.isFinite(centerLat) &&
-        Number.isFinite(centerLon) &&
-        Number.isFinite(maxPressure)) {
+      Number.isFinite(centerLon) &&
+      Number.isFinite(maxPressure)) {
       L.circleMarker([centerLat, centerLon], {
         radius: 6,
         color: '#ffffff',
@@ -553,8 +585,8 @@ class DashboardMaps {
         fillOpacity: 0.9,
         weight: 2
       })
-      .bindTooltip(`Centro APS: ${maxPressure.toFixed(1)} hPa`)
-      .addTo(this.anomalyLayer);
+        .bindTooltip(`Centro APS: ${maxPressure.toFixed(1)} hPa`)
+        .addTo(this.anomalyLayer);
     }
   }
 }

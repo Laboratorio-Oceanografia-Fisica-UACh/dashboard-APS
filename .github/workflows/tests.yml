@@ -54,3 +54,5 @@ jobs:
           python pipeline/build_dashboard.py --help
           python pipeline/update_era5_monthly.py --help
           python pipeline/verify_gfs_forecast.py --help
+          python pipeline/export_historical_grids.py --help
+          python pipeline/calculate_aps_metrics.py --help
