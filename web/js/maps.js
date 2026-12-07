@@ -5,6 +5,9 @@
  * - Núcleo Continuo Submalla 2D (+) y Centroide Barométrico Adaptativo (◇).
  * - Vector Geodésico de Desacople Físico (Distancia D_nc y Rumbo Náutico θ).
  * - Trazado de Isobaras Reales (Marching Squares 2D) con Isóbara 1020 hPa destacada.
+ * - Mapa 2: ráster divergente en bandas discretas de 4 hPa de la anomalía
+ *   espacial (P - media oceánica del día), isolíneas cada 4 hPa, línea de cero
+ *   y leyenda de clases sincronizada con el campo.
  * - Delimitación Cartográfica de la Caja Norpatagonia (Monitoreo de Bloqueos).
  * - Libre al 100% de cálculos y capas de surgencia de Bakun.
  * Dominio espacial extendido LOFA: 10°S a 56°S, 130°W a 70°W
@@ -163,6 +166,84 @@ class MarchingSquares {
 }
 
 // =============================================================================
+// PALETA DIVERGENTE DISCRETA PARA EL CAMPO DE ANOMALÍAS ESPACIALES
+// Centrada en cero: azul (déficit relativo) -> neutro -> rojo (sobrepresión).
+// El mapa y la colorbar comparten exactamente las mismas clases de 4 hPa para
+// que el usuario pueda leer valores discretos sin ambigüedad.
+// =============================================================================
+// Escala fija y simétrica del campo de anomalías (hPa). Mantenerla constante
+// permite comparar colores entre fechas distintas sin reescalados engañosos.
+// ±16 hPa cubre la dorsal subtropical y el gradiente subpolar sin saturar el
+// núcleo en la mayoría de los días.
+const ANOMALY_SCALE_HPA = 16;
+// Ancho de cada clase discreta representada en el mapa y en la colorbar.
+// 4 hPa produce 8 clases legibles, alineadas con las isolíneas del mapa.
+const ANOMALY_BIN_HPA = 4;
+const ANOMALY_BIN_COUNT = Math.round((ANOMALY_SCALE_HPA * 2) / ANOMALY_BIN_HPA);
+
+const ANOMALY_COLOR_STOPS = [
+  { t: -1.00, rgb: [8, 48, 107] },
+  { t: -0.50, rgb: [33, 113, 181] },
+  { t: -0.20, rgb: [107, 174, 214] },
+  { t: 0.00, rgb: [224, 236, 244] },
+  { t: 0.20, rgb: [244, 165, 130] },
+  { t: 0.50, rgb: [203, 76, 55] },
+  { t: 1.00, rgb: [103, 0, 31] }
+];
+
+function anomalyColor(t) {
+  const clamped = Math.max(-1, Math.min(1, t));
+  for (let i = 0; i < ANOMALY_COLOR_STOPS.length - 1; i += 1) {
+    const a = ANOMALY_COLOR_STOPS[i];
+    const b = ANOMALY_COLOR_STOPS[i + 1];
+    if (clamped >= a.t && clamped <= b.t) {
+      const f = (clamped - a.t) / (b.t - a.t || 1);
+      return [
+        Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * f),
+        Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * f),
+        Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * f)
+      ];
+    }
+  }
+  return ANOMALY_COLOR_STOPS[ANOMALY_COLOR_STOPS.length - 1].rgb;
+}
+
+// Estilos precalculados por clase: color del centro de la banda y opacidad.
+// Las bandas cercanas a cero se atenúan para que las anomalías relevantes
+// destaquen visualmente sobre la base cartográfica.
+const ANOMALY_BIN_STYLES = (() => {
+  const styles = [];
+  for (let index = 0; index < ANOMALY_BIN_COUNT; index += 1) {
+    const center = -ANOMALY_SCALE_HPA + (index + 0.5) * ANOMALY_BIN_HPA;
+    const magnitude = Math.abs(center);
+    const alpha = magnitude <= 2 ? 0.4 : (magnitude <= 6 ? 0.65 : 0.82);
+    styles.push({
+      center,
+      rgb: anomalyColor(center / ANOMALY_SCALE_HPA),
+      alpha
+    });
+  }
+  return styles;
+})();
+
+/**
+ * Color de la isolínea de anomalía, elegido por magnitud y signo para mantener
+ * contraste sobre la base cartográfica oscura.
+ */
+function anomalyContourColor(value) {
+  const magnitude = Math.abs(value);
+  if (value === 0) return '#e5e7eb';
+  if (value > 0) {
+    if (magnitude >= 6) return '#ef4444';
+    if (magnitude >= 3) return '#f97316';
+    return '#fca5a5';
+  }
+  if (magnitude >= 6) return '#2563eb';
+  if (magnitude >= 3) return '#38bdf8';
+  return '#93c5fd';
+}
+
+// =============================================================================
 // CLASE PRINCIPAL: DASHBOARD MAPS (PAR DINÁMICO V5.3)
 // =============================================================================
 class DashboardMaps {
@@ -177,6 +258,7 @@ class DashboardMaps {
     this.decouplingLine = null;
     this.patagoniaBoxLayer = null;
     this.anomalyLayer = null;
+    this.anomalyLegend = null;
 
     this.currentDate = null;
     this.currentModelId = null;
@@ -227,6 +309,7 @@ class DashboardMaps {
 
     L.tileLayer(baseTileUrl, tileOptions).addTo(this.anomalyMap);
     this.anomalyLayer = L.layerGroup().addTo(this.anomalyMap);
+    this.anomalyLegend = this.createAnomalyLegend(this.anomalyMap);
     this.anomalyGridNotice = this.createGridNotice(this.anomalyMap);
 
     // 3. Sincronizar encuadre y zoom bidireccional con guarda anti-reentrancia
@@ -244,7 +327,16 @@ class DashboardMaps {
       this._isSyncingMaps = false;
     });
 
-    // 4. Agregar Graticule Geodésico y Referencias Costeras
+    // 4. Agregar Graticule Geodésico y Referencias Costeras.
+    // La retícula usa un pane propio por encima del relleno de anomalías y de
+    // las isolíneas: así los ejes del mapa nunca se confunden con valores del
+    // campo ni quedan ocultos por el ráster.
+    [this.pressureMap, this.anomalyMap].forEach((mapInstance) => {
+      mapInstance.createPane('graticulePane');
+      const graticulePane = mapInstance.getPane('graticulePane');
+      graticulePane.style.zIndex = 450;
+      graticulePane.style.pointerEvents = 'none';
+    });
     this.addGraticule(this.pressureMap);
     this.addGraticule(this.anomalyMap);
     this.addGeographicReferences(this.pressureMap);
@@ -283,10 +375,11 @@ class DashboardMaps {
 
   addGraticule(mapInstance) {
     const graticuleStyle = {
-      color: 'rgba(255, 255, 255, 0.08)',
-      weight: 1,
-      dashArray: '3, 4',
-      interactive: false
+      color: 'rgba(226, 232, 240, 0.34)',
+      weight: 1.1,
+      dashArray: '4, 4',
+      interactive: false,
+      pane: 'graticulePane'
     };
 
     const lats = [-10, -20, -30, -40, -50];
@@ -305,10 +398,11 @@ class DashboardMaps {
         icon: L.divIcon({
           className: 'graticule-label',
           html: `${Math.abs(lat)}°S`,
-          iconSize: [36, 12],
-          iconAnchor: [18, 6]
+          iconSize: [46, 14],
+          iconAnchor: [23, 7]
         }),
-        interactive: false
+        interactive: false,
+        pane: 'graticulePane'
       }).addTo(mapInstance);
     });
 
@@ -318,10 +412,11 @@ class DashboardMaps {
         icon: L.divIcon({
           className: 'graticule-label',
           html: `${Math.abs(lon)}°W`,
-          iconSize: [36, 12],
-          iconAnchor: [18, 6]
+          iconSize: [46, 14],
+          iconAnchor: [23, 7]
         }),
-        interactive: false
+        interactive: false,
+        pane: 'graticulePane'
       }).addTo(mapInstance);
     });
   }
@@ -540,7 +635,239 @@ class DashboardMaps {
   }
 
   /**
-   * Actualiza el Mapa de Anomalías Superficiales
+   * Control flotante de la leyenda de color del mapa de anomalías.
+   * Se crea una sola vez y se reutiliza en cada actualización de fecha.
+   */
+  createAnomalyLegend(mapInstance) {
+    const control = L.control({ position: 'bottomright' });
+    control.onAdd = () => {
+      const div = L.DomUtil.create('div', 'map-colorbar-legend');
+      div.hidden = true;
+      div.innerHTML = `
+        <div class="colorbar-title">ΔP espacial (hPa)</div>
+        <div class="colorbar-bar colorbar-bins"></div>
+        <div class="colorbar-labels">
+          <span class="colorbar-min">-16</span>
+          <span>-8</span>
+          <span>0</span>
+          <span>+8</span>
+          <span class="colorbar-max">+16</span>
+        </div>
+        <div class="colorbar-caption">Bandas de 4 hPa · P − media oceánica</div>
+      `;
+      L.DomEvent.disableClickPropagation(div);
+      L.DomEvent.disableScrollPropagation(div);
+      return div;
+    };
+    control.addTo(mapInstance);
+    return control;
+  }
+
+  /**
+   * Muestra u oculta la leyenda de anomalías y sincroniza su gradiente,
+   * extremos y pie de referencia con el estado real del mapa.
+   */
+  setAnomalyLegend(visible, scale, caption) {
+    if (!this.anomalyLegend) return;
+    const container = this.anomalyLegend.getContainer();
+    if (!container) return;
+
+    container.hidden = !visible;
+    if (!visible) return;
+
+    // La barra se compone de tantos segmentos discretos como clases tenga el
+    // campo; cada swatch replica exactamente el color y la opacidad del mapa.
+    const bar = container.querySelector('.colorbar-bar');
+    if (bar) {
+      bar.innerHTML = '';
+      ANOMALY_BIN_STYLES.forEach((style) => {
+        const segment = document.createElement('span');
+        segment.style.background = `rgb(${style.rgb[0]}, ${style.rgb[1]}, ${style.rgb[2]})`;
+        segment.style.opacity = String(style.alpha);
+        bar.appendChild(segment);
+      });
+    }
+
+    const labelSpans = container.querySelectorAll('.colorbar-labels span');
+    if (labelSpans.length === 5) {
+      labelSpans[0].textContent = `-${scale}`;
+      labelSpans[1].textContent = `${-scale / 2}`;
+      labelSpans[2].textContent = '0';
+      labelSpans[3].textContent = `+${scale / 2}`;
+      labelSpans[4].textContent = `+${scale}`;
+    }
+
+    const captionEl = container.querySelector('.colorbar-caption');
+    if (captionEl) captionEl.textContent = caption;
+  }
+
+  /**
+   * Construye el ráster del campo de anomalías como data URL y calcula sus
+   * límites geográficos. Los bordes del ráster se extienden medio paso de celda
+   * para que los centros de píxel coincidan con los centros de celda.
+   * Las celdas nulas (continente) quedan transparentes.
+   */
+  buildAnomalyRaster(anomaly, lats, lons, scale) {
+    const rows = anomaly.length;
+    const cols = Array.isArray(anomaly[0]) ? anomaly[0].length : 0;
+    if (rows < 2 || cols < 2 || lats.length !== rows || lons.length !== cols) {
+      return null;
+    }
+
+    // La fila 0 de la imagen debe corresponder al borde septentrional y la
+    // columna 0 al borde occidental; se invierte el eje que venga al revés.
+    const descending = lats[0] > lats[rows - 1];
+    const lonsAscending = lons[0] < lons[cols - 1];
+    const valueAt = (row, col) => {
+      const srcRow = descending ? row : rows - 1 - row;
+      const srcCol = lonsAscending ? col : cols - 1 - col;
+      const value = anomaly[srcRow][srcCol];
+      return (typeof value === 'number' && Number.isFinite(value)) ? value : null;
+    };
+
+    // Se interpola solo la geometría de la rejilla; el color se cuantiza a
+    // clases discretas de 2 hPa para que cada banda sea legible.
+    const factor = Math.max(4, Math.min(12, Math.floor(Math.sqrt(600000 / (rows * cols)))));
+    const width = cols * factor;
+    const height = rows * factor;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const image = ctx.createImageData(width, height);
+    const data = image.data;
+
+    for (let py = 0; py < height; py += 1) {
+      const y = ((py + 0.5) / factor) - 0.5;
+      const r0 = Math.max(0, Math.min(rows - 1, Math.floor(y)));
+      const r1 = Math.min(rows - 1, r0 + 1);
+      const wy = Math.max(0, Math.min(1, y - r0));
+
+      for (let px = 0; px < width; px += 1) {
+        const x = ((px + 0.5) / factor) - 0.5;
+        const c0 = Math.max(0, Math.min(cols - 1, Math.floor(x)));
+        const c1 = Math.min(cols - 1, c0 + 1);
+        const wx = Math.max(0, Math.min(1, x - c0));
+
+        const w00 = (1 - wx) * (1 - wy);
+        const w10 = wx * (1 - wy);
+        const w01 = (1 - wx) * wy;
+        const w11 = wx * wy;
+
+        const v00 = valueAt(r0, c0);
+        const v10 = valueAt(r0, c1);
+        const v01 = valueAt(r1, c0);
+        const v11 = valueAt(r1, c1);
+
+        let sum = 0;
+        let weight = 0;
+        if (v00 !== null) { sum += v00 * w00; weight += w00; }
+        if (v10 !== null) { sum += v10 * w10; weight += w10; }
+        if (v01 !== null) { sum += v01 * w01; weight += w01; }
+        if (v11 !== null) { sum += v11 * w11; weight += w11; }
+
+        const offset = (py * width + px) * 4;
+        if (weight < 0.2) {
+          data[offset + 3] = 0;
+          continue;
+        }
+
+        const value = sum / weight;
+        const binIndex = Math.max(
+          0,
+          Math.min(
+            ANOMALY_BIN_COUNT - 1,
+            Math.floor((value + scale) / ANOMALY_BIN_HPA)
+          )
+        );
+        const style = ANOMALY_BIN_STYLES[binIndex];
+        // Desvanecer únicamente en bordes costeros para no sangrar color sobre
+        // el continente; la opacidad por clase ya distingue las bandas débiles.
+        const alpha = style.alpha * Math.min(1, weight);
+
+        data[offset] = style.rgb[0];
+        data[offset + 1] = style.rgb[1];
+        data[offset + 2] = style.rgb[2];
+        data[offset + 3] = Math.round(255 * alpha);
+      }
+    }
+
+    ctx.putImageData(image, 0, 0);
+
+    const latMin = Math.min(lats[0], lats[rows - 1]);
+    const latMax = Math.max(lats[0], lats[rows - 1]);
+    const lonMin = Math.min(lons[0], lons[cols - 1]);
+    const lonMax = Math.max(lons[0], lons[cols - 1]);
+    const dLat = rows > 1 ? Math.abs(lats[1] - lats[0]) : 0.25;
+    const dLon = cols > 1 ? Math.abs(lons[1] - lons[0]) : 0.25;
+
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      bounds: [
+        [latMin - dLat / 2, lonMin - dLon / 2],
+        [latMax + dLat / 2, lonMax + dLon / 2]
+      ]
+    };
+  }
+
+  /**
+   * Anomalía en la celda oceánica válida más cercana al núcleo (o centroide).
+   * Devuelve null si no hay dato finito.
+   */
+  sampleAnomalyNear(anomaly, lats, lons, lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+
+    let bestValue = null;
+    let bestDistance = Infinity;
+    const cosLat = Math.cos(lat * Math.PI / 180);
+
+    for (let i = 0; i < lats.length; i++) {
+      const dLat = lats[i] - lat;
+      for (let j = 0; j < lons.length; j++) {
+        const value = anomaly[i] && anomaly[i][j];
+        if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+        const dLon = (lons[j] - lon) * cosLat;
+        const distance = dLat * dLat + dLon * dLon;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestValue = value;
+        }
+      }
+    }
+
+    return bestValue;
+  }
+
+  /**
+   * Publica la anomalía del núcleo en la cabecera de la tarjeta del mapa 2.
+   * Sin dato finito el badge se oculta en lugar de mostrar valores ficticios.
+   */
+  updateAnomalyBadge(value, isForecast) {
+    const badge = document.getElementById('anomalyCoreBadge');
+    if (!badge) return;
+
+    if (!Number.isFinite(value)) {
+      badge.hidden = true;
+      badge.textContent = '';
+      return;
+    }
+
+    const sign = value > 0 ? '+' : (value < 0 ? '-' : '');
+    const forecastPrefix = isForecast ? '📡 GFS · ' : '';
+    badge.hidden = false;
+    badge.textContent = `${forecastPrefix}ΔP núcleo: ${sign}${Math.abs(value).toFixed(1)} hPa`;
+    badge.style.color = value >= 0 ? '#fca5a5' : '#93c5fd';
+    badge.style.borderColor = value >= 0
+      ? 'rgba(239, 68, 68, 0.45)'
+      : 'rgba(59, 130, 246, 0.45)';
+  }
+
+  /**
+   * Actualiza el Mapa de Anomalías Espaciales de Presión.
+   * ΔP(x,t) = P(x,t) - media oceánica del dominio en la misma fecha.
+   * Es un diagnóstico de estructura espacial, no una anomalía climatológica.
    */
   updateAnomalyMap(spatialGrid, centerLat, centerLon, maxPressure, dateStr = null, modelId = null) {
     this.anomalyLayer.clearLayers();
@@ -548,36 +875,115 @@ class DashboardMaps {
     const hasValidGrid = this.isValidGrid(spatialGrid, dateStr, modelId);
     const hasAnomaly = hasValidGrid && Array.isArray(spatialGrid.anomaly);
     this.setGridNotice(this.anomalyGridNotice, !hasAnomaly);
+    this.setAnomalyLegend(hasAnomaly, ANOMALY_SCALE_HPA, 'Bandas de 4 hPa · P − media oceánica del dominio');
+    this.updateAnomalyBadge(null, false);
 
-    if (hasAnomaly) {
-      const lats = spatialGrid.lats;
-      const lons = spatialGrid.lons;
-      const anomGrid = spatialGrid.anomaly;
+    if (!hasAnomaly) return;
 
-      const levels = [-6, -4, -2, 2, 4, 6];
-      levels.forEach(lvl => {
-        const isPos = lvl > 0;
-        const color = isPos ? (lvl >= 4 ? '#ef4444' : '#f97316') : (lvl <= -4 ? '#3b82f6' : '#06b6d4');
-        const polylines = MarchingSquares.contour(anomGrid, lats, lons, lvl);
+    const lats = spatialGrid.lats;
+    const lons = spatialGrid.lons;
+    const anomGrid = spatialGrid.anomaly;
+    const scale = ANOMALY_SCALE_HPA;
 
-        polylines.forEach(poly => {
-          if (poly.length < 3) return;
-          L.polyline(poly, {
-            color: color,
-            weight: 1.8,
-            dashArray: isPos ? null : '4, 4',
-            opacity: 0.85
-          })
-            .bindTooltip(`Anomalía ${lvl > 0 ? '+' : ''}${lvl} hPa`, { sticky: true })
-            .addTo(this.anomalyLayer);
-        });
-      });
+    // 1. Ráster de relleno continuo con paleta divergente centrada en cero.
+    const raster = this.buildAnomalyRaster(anomGrid, lats, lons, scale);
+    if (raster) {
+      L.imageOverlay(raster.dataUrl, raster.bounds, {
+        opacity: 1,
+        interactive: false,
+        className: 'anomaly-raster-overlay'
+      }).addTo(this.anomalyLayer);
     }
 
-    // Marcador de referencia del centro solo con métricas finitas.
+    // 2. Isolíneas cada 4 hPa (una cada dos bandas de color) y cero destacada:
+    //    las bandas de relleno ya marcan el paso de 2 hPa, así se evita saturar
+    //    el mapa de etiquetas.
+    const levels = [];
+    for (let level = -scale; level <= scale; level += 4) {
+      levels.push(level);
+    }
+
+    // Control de colisión de etiquetas en píxeles: evita que los números de
+    // isolíneas vecinas se encimen cuando el campo está muy comprimido.
+    const placedLabels = [];
+
+    levels.forEach((level) => {
+      const polylines = MarchingSquares.contour(anomGrid, lats, lons, level);
+
+      polylines.forEach((poly) => {
+        if (poly.length < 3) return;
+        const isZero = level === 0;
+        L.polyline(poly, {
+          color: anomalyContourColor(level),
+          weight: isZero ? 2.2 : (Math.abs(level) >= 8 ? 1.8 : 1.4),
+          dashArray: level < 0 ? '4, 4' : null,
+          opacity: isZero ? 0.95 : 0.85,
+          smoothFactor: 0.8
+        })
+          .bindTooltip(
+            isZero
+              ? `Isolínea 0 hPa: borde de la anomalía espacial<br><small>${dateStr || ''}</small>`
+              : `Anomalía espacial ${level > 0 ? '+' : ''}${level} hPa<br><small>P − media oceánica del dominio</small>`,
+            { sticky: true, direction: 'top' }
+          )
+          .addTo(this.anomalyLayer);
+
+        if (poly.length > 8) {
+          const labelClass = isZero
+            ? 'anomaly-label-inline anomaly-label-zero'
+            : (level > 0 ? 'anomaly-label-inline anomaly-label-pos' : 'anomaly-label-inline anomaly-label-neg');
+
+          let labelPoint = null;
+          for (const fraction of [0.35, 0.65, 0.15, 0.5]) {
+            const candidate = poly[Math.floor(poly.length * fraction)];
+            const point = this.anomalyMap.latLngToContainerPoint(candidate);
+            const collides = placedLabels.some((placed) => point.distanceTo(placed) < 34);
+            if (!collides) {
+              labelPoint = { latlng: candidate, point };
+              break;
+            }
+          }
+
+          if (labelPoint) {
+            placedLabels.push(labelPoint.point);
+            L.marker(labelPoint.latlng, {
+              icon: L.divIcon({
+                className: labelClass,
+                html: `${level > 0 ? '+' : ''}${level}`,
+                iconSize: [30, 14],
+                iconAnchor: [15, 7]
+              }),
+              interactive: false
+            }).addTo(this.anomalyLayer);
+          }
+        }
+      });
+    });
+
+    // 3. Leyenda: referencia real de la media oceánica usada en el cálculo.
+    const referenceValue = Number.isFinite(spatialGrid.anomaly_reference_value)
+      ? spatialGrid.anomaly_reference_value
+      : null;
+    const parts = [];
+    if (dateStr) parts.push(dateStr);
+    if (referenceValue !== null) parts.push(`ref. ${referenceValue.toFixed(1)} hPa`);
+    this.setAnomalyLegend(
+      true,
+      scale,
+      `Bandas de 4 hPa${parts.length ? ` · ${parts.join(' · ')}` : ''}`
+    );
+
+    // 4. Marcador de referencia del centro solo con métricas finitas.
+    const coreAnomaly = this.sampleAnomalyNear(
+      anomGrid, lats, lons, centerLat, centerLon
+    );
+
     if (Number.isFinite(centerLat) &&
       Number.isFinite(centerLon) &&
       Number.isFinite(maxPressure)) {
+      const coreAnomalyText = Number.isFinite(coreAnomaly)
+        ? `<br>ΔP espacial: <b>${coreAnomaly > 0 ? '+' : ''}${coreAnomaly.toFixed(1)} hPa</b>`
+        : '';
       L.circleMarker([centerLat, centerLon], {
         radius: 6,
         color: '#ffffff',
@@ -585,8 +991,15 @@ class DashboardMaps {
         fillOpacity: 0.9,
         weight: 2
       })
-        .bindTooltip(`Centro APS: ${maxPressure.toFixed(1)} hPa`)
+        .bindTooltip(
+          `Centro APS: ${maxPressure.toFixed(1)} hPa${coreAnomalyText}`,
+          { sticky: true, direction: 'top' }
+        )
         .addTo(this.anomalyLayer);
     }
+
+    // 5. Badge de anomalía del núcleo (sin ocultar la referencia general).
+    const isForecast = modelId === 'noaa_gfs_forecast';
+    this.updateAnomalyBadge(coreAnomaly, isForecast);
   }
 }

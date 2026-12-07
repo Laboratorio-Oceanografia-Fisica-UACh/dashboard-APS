@@ -145,8 +145,33 @@ class GridStore {
   }
 
   /**
+   * Media aritmética de todas las celdas oceánicas finitas del dominio activo.
+   * Es la referencia real de la anomalía espacial publicada en el mapa 2.
+   */
+  computeOceanMean(slp) {
+    if (!Array.isArray(slp) || slp.length === 0) return null;
+    let sum = 0;
+    let count = 0;
+
+    for (let r = 0; r < slp.length; r += 1) {
+      const row = slp[r];
+      if (!Array.isArray(row)) return null;
+      for (let c = 0; c < row.length; c += 1) {
+        const val = row[c];
+        if (val !== null && typeof val === 'number' && Number.isFinite(val)) {
+          sum += val;
+          count += 1;
+        }
+      }
+    }
+
+    return count > 0 ? sum / count : null;
+  }
+
+  /**
    * Deriva de forma determinista la anomalía espacial respecto a la media oceánica
-   * del dominio activo (P - mean(P_oceano)).
+   * del dominio activo (P - mean(P_oceano)). No es una anomalía climatológica:
+   * mide estructura espacial relativa dentro de la rejilla del día.
    */
   computeSpatialAnomaly(slp) {
     if (!Array.isArray(slp) || slp.length === 0) return null;
@@ -224,6 +249,9 @@ class GridStore {
 
     let anomaly = source.anomaly || source.current_anomaly || null;
     let anomalyReference = source.anomaly_reference || null;
+    let anomalyReferenceValue = Number.isFinite(source.anomaly_reference_value)
+      ? source.anomaly_reference_value
+      : null;
     if (anomaly !== null) {
       if (!Array.isArray(anomaly) || anomaly.length !== rows) return null;
       for (const row of anomaly) {
@@ -235,6 +263,7 @@ class GridStore {
       if (!anomalyReference) {
         anomalyReference = 'domain_spatial_mean_client';
       }
+      anomalyReferenceValue = this.computeOceanMean(slp);
     }
 
     return {
@@ -242,6 +271,7 @@ class GridStore {
       date,
       forecast_hour: Number.isInteger(source.forecast_hour) ? source.forecast_hour : null,
       anomaly_reference: anomalyReference,
+      anomaly_reference_value: anomalyReferenceValue,
       lats: source.lats,
       lons: source.lons,
       slp,

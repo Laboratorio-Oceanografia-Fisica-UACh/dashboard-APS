@@ -224,11 +224,17 @@
       <div class="grid-card map-card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Mapa de Anomalías de Presión Superficial</h2>
-            <p class="card-desc">Desviación barométrica respecto al promedio climatológico (Rojo: Bloqueo | Azul:
-              Relajación)</p>
+            <h2 class="card-title">Mapa de Anomalías Espaciales de Presión Superficial</h2>
+            <p class="card-desc">ΔP(x,t) = P(x,t) − ⟨P oceánica del día⟩ en bandas de 4 hPa (Rojo: sobrepresión relativa
+              | Azul: relajación)</p>
           </div>
-          <span class="badge badge-info">Climatología LOFA Base</span>
+          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <span id="anomalyCoreBadge" class="badge" hidden
+              style="background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); font-size: 0.75rem;">ΔP
+              núcleo: -- hPa</span>
+            <button class="kpi-info-trigger" data-modal="modalAnomaly"
+              title="Ver la definición de la anomalía espacial y su interpretación sinóptica">ℹ️</button>
+          </div>
         </div>
         <div class="card-body">
           <div id="anomalyMap" class="map-container"></div>
@@ -485,29 +491,39 @@
   <div id="modalAnomalyOverlay" class="science-modal-overlay">
     <div class="science-modal-container">
       <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>🌡️</span> Anomalía Superficial de Presión y Eventos Extremos</h2>
+        <h2 class="science-modal-title"><span>🌡️</span> Anomalía Espacial de Presión y Estructura Sinóptica</h2>
         <button class="modal-close-btn" data-close="modalAnomalyOverlay" aria-label="Cerrar modal">✕</button>
       </div>
       <div class="science-modal-body">
-        <p>La <strong>anomalía barométrica</strong> cuantifica la desviación instantánea de la presión respecto al
-          promedio climatológico multidecadal correspondiente con exactitud al mismo día del año (Day of Year - DOY):
+        <p>El mapa de anomalías muestra una <strong>anomalía estrictamente espacial</strong>: la diferencia entre la
+          presión de cada celda oceánica y la media de todas las celdas oceánicas del dominio para esa misma fecha. Se
+          calcula directamente sobre la rejilla real publicada (ERA5 o GFS), sin valores sintéticos ni interpolaciones
+          de relleno:
         </p>
 
         <div class="formula-box">
-          ΔP(t) = P_observada(t) − P_climatología(día_del_año)
+          ΔP(x,t) = P(x,t) − ⟨P<sub>océano</sub>(t)⟩
         </div>
+
+        <p>Por lo tanto, esta capa diagnostica <strong>dónde</strong> la presión se aparta de la estructura media del
+          día (dorsal anticiclónica, vaguadas subpolares, gradientes costeros). <strong>No es una anomalía
+            climatológica:</strong> el KPI “Anomalía WMO” de la cabecera sí es temporal y compara la presión máxima del
+          núcleo contra la normal mensual 1994–2023.</p>
 
         <h3 style="color: var(--color-accent); font-size: 1rem; margin: 1rem 0 0.5rem;">Interpretación Oceanográfica y
           Sinóptica:</h3>
         <ul>
-          <li><strong style="color: #f59e0b;">Anomalías Fuertemente Positivas (> +2.0 hPa):</strong> Indican
-            anticiclones de bloqueo y dorsales cálidas persistentes. Se asocian a condiciones de megasequía en Chile
-            central, reducción en la velocidad de la corriente de Humboldt y ocurrencia de <strong>Olas de Calor Marinas
-              (Marine Heatwaves)</strong> en los mares interiores de Chiloé y Patagonia.</li>
-          <li><strong style="color: #00d2ff;">Anomalías Negativas (< -2.0 hPa):</strong> Reflejan un debilitamiento
-                pronunciado de la subsidencia subtropical. Ocurren frecuentemente durante las fases cálidas de
-                <strong>El Niño (ENOS)</strong> o durante el paso de trenes de bajas presiones subantárticas profundas.
-          </li>
+          <li><strong style="color: #f59e0b;">Anomalías positivas (> +2.0 hPa):</strong> sobrepresión relativa al
+            entorno; identifican la dorsal anticiclónica, cuñas costeras y episodios de bloqueo asociados a condiciones
+            de megasequía en Chile central, reducción de la velocidad de la corriente de Humboldt y ocurrencia de
+            <strong>Olas de Calor Marinas (Marine Heatwaves)</strong> en los mares interiores de Chiloé y Patagonia.</li>
+          <li><strong style="color: #00d2ff;">Anomalías negativas (< -2.0 hPa):</strong> déficit relativo de presión;
+            señalan vaguadas y pasos de trenes de bajas presiones subantárticas, frecuentes durante las fases cálidas
+            de <strong>El Niño (ENOS)</strong>.</li>
+          <li><strong style="color: #e5e7eb;">Isolínea 0 hPa:</strong> frontera entre déficit y sobrepresión relativa.
+            La escala de color es fija, simétrica (±16 hPa) y discreta en bandas de 4 hPa, de modo que cada tono
+            representa una clase cerrada y los colores son comparables entre fechas distintas; los valores extremos
+            saturan en los tonos más intensos.</li>
         </ul>
       </div>
     </div>
