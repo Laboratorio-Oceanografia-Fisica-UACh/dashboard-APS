@@ -133,9 +133,10 @@ presente en cada NetCDF de ERA5:
 1. Se promedia la presión a nivel del mar a resolución diaria y se recorta al
    dominio físico del APS ($[-56^\circ\text{S}, -10^\circ\text{S}] \times
    [-130^\circ\text{W}, -70^\circ\text{W}]$).
-2. La ventana operativa reciente (por defecto, los últimos 90 días disponibles)
-   se publica a $0.5^\circ$ (93×121 celdas); el resto del histórico a $1.0^\circ$
-   (47×61 celdas). No se interpola ni se rellena ninguna fecha ausente.
+2. La resolución depende de la antigüedad de la fecha (§6.2): los últimos 90
+   días disponibles se publican a $0.25^\circ$ (185×241 celdas), el último año
+   a $0.5^\circ$ (93×121 celdas) y el resto del archivo a $1.0^\circ$ (47×61
+   celdas). No se interpola ni se rellena ninguna fecha ausente.
 3. Cada documento se valida contra el contrato de `pipeline/grid_export.py` y
    se escribe de forma atómica, registrándose en
    `web/data/grids/manifest.json`. Un pase reducido posterior no degrada una
@@ -145,6 +146,26 @@ Esta estrategia garantiza que **toda isóbara visible provenga de datos
 institucionales reales**, en concordancia con la directiva 2.3 de `AGENTS.md`.
 Las rejillas se sirven bajo demanda desde `web/data/grids/`, sin incorporar
 campos al payload principal ni introducir herramientas de compilación en `web/`.
+
+---
+
+## 6.2 Resolución de las Rejillas Publicadas y Área de Monitoreo
+
+| Ventana | Paso | Celdas | Resolución aproximada |
+|---|---|---|---|
+| Últimos 90 días | 0.25° | 185 × 241 | ~28 km |
+| Último año | 0.5° | 93 × 121 | ~55 km |
+| Archivo 1993–2026 | 1.0° | 47 × 61 | ~111 km |
+
+El tope de 0.25° no es una limitación de publicación: es la resolución nativa
+del reanálisis ERA5 para presión al nivel del mar. Por debajo de ~25 km el
+gradiente barométrico del APS (~0.3–1 hPa por 100 km) queda dentro del error
+del reanálisis (~0.5–1 hPa), por lo que una malla más fina solo aportaría
+interpolación, no información.
+
+El área de monitoreo es un agregador espacial, no una lupa. Se exige un mínimo
+de 1° × 1° (≈110 km) y el panel informa siempre el número de celdas y la
+resolución efectiva junto a cada resultado.
 
 ---
 

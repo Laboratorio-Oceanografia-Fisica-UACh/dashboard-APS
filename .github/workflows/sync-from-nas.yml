@@ -258,7 +258,8 @@ jobs:
           python pipeline/export_historical_grids.py \
             --start-year "$START_YEAR" \
             --end-year "$END_YEAR" \
-            --recent-days 90
+            --recent-days 90 \
+            --mid-days 365
 
       - name: Commit y push de salidas procesadas
         id: commit
@@ -276,6 +277,7 @@ jobs:
             data/processed/latest_aps_data.json \
             web/data/aps_multimodel_metrics_lofa.csv \
             web/data/climatology_series.json \
+            web/data/climatology_grid_1994_2023.json \
             web/data/era5_daily_aps_metrics.csv \
             web/data/grids \
             web/data/latest_aps_data.json

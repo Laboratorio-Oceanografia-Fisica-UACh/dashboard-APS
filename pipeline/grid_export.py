@@ -383,6 +383,13 @@ def load_grid_manifest(grids_dir=None):
     return manifest
 
 
+def _step_deg(lats):
+    """Paso medio de la rejilla en grados, para que el cliente lo conozca."""
+    if not isinstance(lats, list) or len(lats) < 2:
+        return None
+    return round(abs(float(lats[1]) - float(lats[0])), 4)
+
+
 def export_grid_document(document, grids_dir=None):
     """
     Escribe una rejilla de forma atómica y actualiza el manifiesto.
@@ -412,6 +419,7 @@ def export_grid_document(document, grids_dir=None):
         "forecast_hour": document.get("forecast_hour"),
         "n_lats": len(document["lats"]),
         "n_lons": len(document["lons"]),
+        "step_deg": _step_deg(document["lats"]),
         "bytes": target.stat().st_size,
     }
     atomic_json_dump(
@@ -470,6 +478,7 @@ def export_grid_documents(documents, grids_dir=None, force=False):
             "forecast_hour": document.get("forecast_hour"),
             "n_lats": len(document["lats"]),
             "n_lons": len(document["lons"]),
+            "step_deg": _step_deg(document["lats"]),
             "bytes": target.stat().st_size,
         }
         written.append((model_id, date))

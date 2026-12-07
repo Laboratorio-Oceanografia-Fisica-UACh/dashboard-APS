@@ -11,11 +11,15 @@ promedio diario del campo MSL real contenido en un NetCDF de ERA5, muestreado
 en el dominio físico del APS. El trazado de contornos lo realiza el cliente
 con Marching Squares sobre esos datos (web/js/maps.js).
 
-Criterio de resolución (opción híbrida):
-- Ventana operativa reciente (``--recent-days``): 0.5°, 93x121 celdas.
+Criterio de resolución en tres niveles, siempre por submuestreo de la malla
+nativa de ERA5 (0.25°), sin interpolar ni inventar celdas:
+- Ventana operativa reciente (``--recent-days``): 0.25°, 185x241 celdas.
+- Último año (``--mid-days``): 0.5°, 93x121 celdas.
 - Resto del histórico: 1.0°, 47x61 celdas.
 
-Un backfill reducido jamás degrada una rejilla completa ya publicada, porque
+El tope de 0.25° es la resolución nativa del reanálisis ERA5 para presión al
+nivel del mar; una malla más fina solo aportaría interpolación. Un backfill
+reducido jamás degrada una rejilla completa ya publicada, porque
 ``export_grid_documents`` conserva la de mayor resolución salvo ``--force``.
 """
 
@@ -53,8 +57,9 @@ from pipeline.spatial_geometry import (
 )
 
 # Paso de muestreo en celdas nativas de 0.25° del producto ERA5.
-FULL_STRIDE = 2   # 0.5° -> 93x121
-HISTORICAL_STRIDE = 4  # 1.0° -> 47x61
+RECENT_STRIDE = 1       # 0.25° -> 185x241 (ventana operativa)
+MID_STRIDE = 2          # 0.5°  -> 93x121  (último año)
+HISTORICAL_STRIDE = 4   # 1.0°  -> 47x61   (archivo completo)
 
 ANNUAL_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})\.nc$")
 MONTHLY_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})_(\d{2})\.nc$")
@@ -100,22 +105,41 @@ def scan_time_ranges(rutas):
     return rangos, fecha_maxima
 
 
-def fecha_corte(fecha_maxima, recent_days):
+def fechas_corte(fecha_maxima, recent_days, mid_days):
     """
-    Calcula la primera fecha de la ventana de resolución completa.
-    ``recent_days <= 0`` desactiva la ventana y todo se publica a 1.0°.
+    Calcula las fechas de inicio de las ventanas de resolución fina.
+    Devuelve ``(corte_reciente, corte_medio)``; cualquiera puede ser None.
+
+    - ``recent_days > 0``: esos días se publican a 0.25°.
+    - ``mid_days > 0``: los días restantes de esa ventana se publican a 0.5°.
+    - El resto del archivo se publica a 1.0°.
     """
-    if fecha_maxima is None or recent_days <= 0:
-        return None
+    if fecha_maxima is None:
+        return None, None
     ultima = datetime.date.fromisoformat(fecha_maxima)
-    return (ultima - datetime.timedelta(days=recent_days - 1)).isoformat()
+
+    corte_reciente = None
+    if recent_days and recent_days > 0:
+        corte_reciente = (
+            ultima - datetime.timedelta(days=recent_days - 1)
+        ).isoformat()
+
+    corte_medio = None
+    if mid_days and mid_days > 0:
+        corte_medio = (
+            ultima - datetime.timedelta(days=mid_days - 1)
+        ).isoformat()
+
+    return corte_reciente, corte_medio
 
 
-def stride_para_fecha(fecha, corte):
-    """Resuelve el muestreo aplicable a una fecha real del dataset."""
-    if corte is None:
-        return HISTORICAL_STRIDE
-    return FULL_STRIDE if fecha >= corte else HISTORICAL_STRIDE
+def stride_para_fecha(fecha, corte_reciente, corte_medio):
+    """Resuelve el paso de muestreo aplicable a una fecha real del dataset."""
+    if corte_reciente is not None and fecha >= corte_reciente:
+        return RECENT_STRIDE
+    if corte_medio is not None and fecha >= corte_medio:
+        return MID_STRIDE
+    return HISTORICAL_STRIDE
 
 
 def _prepare_ocean_grid_fields(ds_slice, land_union):
@@ -131,13 +155,13 @@ def _prepare_ocean_grid_fields(ds_slice, land_union):
 
 
 def documentos_diarios(
-    ruta, corte, fecha_inicio=None, fecha_fin=None, land_union=None, compact=True
+    ruta, cortes, fecha_inicio=None, fecha_fin=None, land_union=None, compact=True
 ):
     """
     Genera un documento de rejilla real por cada día del NetCDF.
     Aplica la máscara Natural Earth 10m y la convolución normalizada marina en
-    resolución nativa antes de submuestrear a 0.5° o 1.0°, publicando null/65535
-    sobre el continente y la Cordillera de los Andes.
+    resolución nativa antes de submuestrear a 0.25°, 0.5° o 1.0°, publicando
+    null/65535 sobre el continente y la Cordillera de los Andes.
     """
     import xarray as xr
 
@@ -155,6 +179,7 @@ def documentos_diarios(
         ocean_mask_full = _prepare_ocean_grid_fields(sub, land_union)
         lats_full = sub["latitude"].values
         lons_full = sub["longitude"].values
+        corte_reciente, corte_medio = cortes
 
         total = diario.sizes.get(dim, 0)
         for indice in range(total):
@@ -173,7 +198,7 @@ def documentos_diarios(
             smoothed_full = normalized_convolution_ocean(
                 raw_full, ocean_mask_full, sigma=1.0
             )
-            stride = stride_para_fecha(fecha, corte)
+            stride = stride_para_fecha(fecha, corte_reciente, corte_medio)
             valores = smoothed_full[::stride, ::stride]
             lats_sub = lats_full[::stride]
             lons_sub = lons_full[::stride]
@@ -235,7 +260,15 @@ def main():
     parser.add_argument("--end-date", help="Fecha final AAAA-MM-DD (opcional).")
     parser.add_argument(
         "--recent-days", type=int, default=90,
-        help="Días finales que se publican a 0.5° (0 = todo a 1.0°).",
+        help="Días finales que se publican a 0.25° (0 = desactiva la ventana).",
+    )
+    parser.add_argument(
+        "--mid-days", type=int, default=365,
+        help="Días finales que se publican a 0.5° (debe ser >= --recent-days).",
+    )
+    parser.add_argument(
+        "--no-prune", action="store_true",
+        help="No eliminar rejillas anteriores a la fecha inicial (re-exportaciones parciales).",
     )
     parser.add_argument(
         "--no-monthly", action="store_true",
@@ -261,22 +294,29 @@ def main():
         return 0
 
     rangos, fecha_maxima = scan_time_ranges(rutas)
-    corte = fecha_corte(fecha_maxima, args.recent_days)
+    cortes = fechas_corte(fecha_maxima, args.recent_days, args.mid_days)
+    corte_reciente, corte_medio = cortes
     print(f"🌊 [REJILLAS REALES] {len(rutas)} archivos; última fecha: {fecha_maxima}.")
-    print(f"   Resolución completa desde {corte or 'ninguna fecha'} "
-          f"({FULL_STRIDE} celdas de paso); resto a {HISTORICAL_STRIDE}.")
+    print(f"   0.25° desde {corte_reciente or 'ninguna fecha'} "
+          f"({RECENT_STRIDE} celdas de paso); "
+          f"0.5° desde {corte_medio or 'ninguna fecha'} ({MID_STRIDE}); "
+          f"resto a {HISTORICAL_STRIDE}.")
 
     # Procesamiento por archivo: un backfill del dominio extendido acumularía
     # ~5,8 GB de documentos en RAM si se generara todo antes de escribir.
     # Se publica cada año en cuanto se calcula y se descarta el lote.
     land_union = download_and_load_natural_earth_10m()
     total_docs = 0
-    total_completas = 0
+    total_por_nivel = {185: 0, 93: 0, 47: 0}
     total_escritas = 0
     total_omitidas = 0
 
     for ruta in rutas:
         inicio, fin = rangos[ruta]
+        if args.start_date and fin < args.start_date:
+            continue
+        if args.end_date and inicio > args.end_date:
+            continue
         anio_inicio = int(inicio[:4])
         anio_fin = int(fin[:4])
         if args.start_year and anio_fin < args.start_year:
@@ -288,7 +328,7 @@ def main():
         print(f"⚙️  {os.path.basename(ruta)} ({inicio} → {fin})...")
         lote = documentos_diarios(
             ruta,
-            corte,
+            cortes,
             fecha_inicio,
             fecha_fin,
             land_union=land_union,
@@ -297,7 +337,10 @@ def main():
         if not lote:
             continue
         total_docs += len(lote)
-        total_completas += sum(1 for d in lote if len(d["lats"]) > 40)
+        for documento in lote:
+            filas = len(documento["lats"])
+            if filas in total_por_nivel:
+                total_por_nivel[filas] += 1
         if args.dry_run:
             continue
         escritas, omitidas = export_grid_documents(
@@ -306,7 +349,7 @@ def main():
         total_escritas += len(escritas)
         total_omitidas += len(omitidas)
 
-    if not args.dry_run and (args.start_date or args.start_year is not None):
+    if not args.dry_run and not args.no_prune and (args.start_date or args.start_year is not None):
         min_active_date = args.start_date or f"{args.start_year:04d}-01-01"
         purgadas = prune_grids_before(
             "era5_reanalysis", min_active_date, grids_dir=args.grids_dir
@@ -321,8 +364,12 @@ def main():
         print("[AVISO] Ningún día cumplió el filtro solicitado.")
         return 0
 
-    print(f"📐 Documentos reales generados: {total_docs} "
-          f"({total_completas} a 0.5°, {total_docs - total_completas} a 1.0°).")
+    print(
+        f"📐 Documentos reales generados: {total_docs} "
+        f"(0.25°: {total_por_nivel[185]}, "
+        f"0.5°: {total_por_nivel[93]}, "
+        f"1.0°: {total_por_nivel[47]})."
+    )
 
     if args.dry_run:
         print("🔎 Modo dry-run: no se escribió ningún archivo.")

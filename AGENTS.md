@@ -42,10 +42,11 @@ Through these metrics, users can scientifically assess model performance:
 ---
 
 ### 1.4 Spatial Exploration Vision: Interactive Regions of Interest (ROI)
-The current Northern Patagonia box ($[-45^\circ\text{S}, -41^\circ\text{S}] \times [-78^\circ\text{W}, -72^\circ\text{W}]$) served as an initial geographic proof-of-concept for monitoring fjord blockings and harmful algal bloom (HAB) precursor conditions.  
-**The architectural goal for this feature is a dynamic, user-drawn bounding box tool:**
-- Users can draw any arbitrary rectangular Region of Interest (ROI) with their mouse on the Leaflet map.
-- The interface automatically zooms in, clips the pressure field, and computes localized barometric diagnostics, gradient trends, and time series for the selected spatial and temporal window.
+**Estado actual (implementado):** el mapa de presión incorpora un área de
+monitoreo dibujable con el mouse, ajustada a la rejilla real del día y con un
+mínimo de 1° × 1°. El panel asociado calcula media cos-ponderada, ΔP frente a
+la media oceánica, cobertura ≥1020 hPa, rango, gradiente horizontal y anomalía
+frente a la Normal OMM 1994–2023. La resolución efectiva se declara en pantalla.
 
 ---
 
