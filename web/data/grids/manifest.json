@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-07T04:19:42.386297+00:00",
+  "generated_at": "2026-12-08T18:21:08.233288+00:00",
   "grids": {
     "era5_reanalysis": {
       "2026-10-31": {
@@ -14,12 +14,12 @@
       },
       "2026-11-10": {
         "file": "era5_reanalysis/2026-11-10.json",
-        "encoding": "uint16le_b64_v1",
+        "encoding": "json_matrix_v1",
         "forecast_hour": null,
-        "n_lats": 185,
-        "n_lons": 241,
-        "step_deg": 0.25,
-        "bytes": 122024
+        "n_lats": 93,
+        "n_lons": 121,
+        "step_deg": 0.5,
+        "bytes": 148772
       },
       "2026-10-01": {
         "file": "era5_reanalysis/2026-10-01.json",
@@ -111308,69 +111308,77 @@
       }
     },
     "noaa_gfs_forecast": {
-      "2026-12-04": {
-        "file": "noaa_gfs_forecast/2026-12-04.json",
-        "forecast_hour": 0,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194927,
-        "step_deg": 0.25
-      },
-      "2026-12-05": {
-        "file": "noaa_gfs_forecast/2026-12-05.json",
-        "forecast_hour": 0,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194840,
-        "step_deg": 0.25
-      },
-      "2026-12-06": {
-        "file": "noaa_gfs_forecast/2026-12-06.json",
-        "forecast_hour": 0,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194604,
-        "step_deg": 0.25
-      },
-      "2026-12-07": {
-        "file": "noaa_gfs_forecast/2026-12-07.json",
-        "forecast_hour": 72,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194027,
-        "step_deg": 0.25
-      },
       "2026-12-08": {
         "file": "noaa_gfs_forecast/2026-12-08.json",
-        "forecast_hour": 96,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194575,
-        "step_deg": 0.25
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 0,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122023
       },
       "2026-12-09": {
         "file": "noaa_gfs_forecast/2026-12-09.json",
-        "forecast_hour": 120,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194539,
-        "step_deg": 0.25
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 24,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122024
       },
       "2026-12-10": {
         "file": "noaa_gfs_forecast/2026-12-10.json",
-        "forecast_hour": 144,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194575,
-        "step_deg": 0.25
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 48,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122024
       },
       "2026-12-11": {
         "file": "noaa_gfs_forecast/2026-12-11.json",
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 72,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122024
+      },
+      "2026-12-12": {
+        "file": "noaa_gfs_forecast/2026-12-12.json",
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 96,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122024
+      },
+      "2026-12-13": {
+        "file": "noaa_gfs_forecast/2026-12-13.json",
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 120,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122025
+      },
+      "2026-12-14": {
+        "file": "noaa_gfs_forecast/2026-12-14.json",
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 144,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122025
+      },
+      "2026-12-15": {
+        "file": "noaa_gfs_forecast/2026-12-15.json",
+        "encoding": "uint16le_b64_v1",
         "forecast_hour": 168,
-        "n_lats": 121,
-        "n_lons": 201,
-        "bytes": 194648,
-        "step_deg": 0.25
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122025
       }
     }
   }
