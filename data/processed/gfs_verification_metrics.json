@@ -1,17 +1,161 @@
 {
-  "generated_at": "2026-12-08T18:21:11.321332+00:00",
+  "generated_at": "2026-12-09T20:54:44.566305+00:00",
   "reference": "ERA5 Reanálisis",
   "skill_type": "forecast_skill_vs_era5",
   "min_pairs": 2,
-  "n_pairs": 0,
+  "n_pairs": 13,
   "metrics": {
-    "rmse_psa_hpa": null,
-    "bias_psa_hpa": null,
-    "corr_psa": null,
-    "corr_lat": null,
-    "dist_error_km": null,
-    "willmott_d": null
+    "rmse_psa_hpa": 2.006,
+    "bias_psa_hpa": -1.039,
+    "corr_psa": 0.876,
+    "corr_lat": 0.782,
+    "dist_error_km": 421.3,
+    "willmott_d": 0.916
   },
-  "pairs": [],
+  "pairs": [
+    {
+      "date": "2026-11-18",
+      "gfs_p_max_fit": 1029.18,
+      "era5_p_max_fit": 1032.71,
+      "error_hpa": -3.53,
+      "gfs_lat_core": -34.5,
+      "gfs_lon_core": -120.0,
+      "era5_lat_core": -34.25,
+      "era5_lon_core": -130.0,
+      "dist_error_km": 917.8
+    },
+    {
+      "date": "2026-11-19",
+      "gfs_p_max_fit": 1026.71,
+      "era5_p_max_fit": 1031.06,
+      "error_hpa": -4.35,
+      "gfs_lat_core": -31.75,
+      "gfs_lon_core": -120.0,
+      "era5_lat_core": -33.75,
+      "era5_lon_core": -130.0,
+      "dist_error_km": 960.8
+    },
+    {
+      "date": "2026-11-20",
+      "gfs_p_max_fit": 1027.39,
+      "era5_p_max_fit": 1031.31,
+      "error_hpa": -3.92,
+      "gfs_lat_core": -35.0,
+      "gfs_lon_core": -120.0,
+      "era5_lat_core": -36.25,
+      "era5_lon_core": -130.0,
+      "dist_error_km": 914.0
+    },
+    {
+      "date": "2026-11-21",
+      "gfs_p_max_fit": 1029.52,
+      "era5_p_max_fit": 1031.25,
+      "error_hpa": -1.73,
+      "gfs_lat_core": -34.0,
+      "gfs_lon_core": -120.0,
+      "era5_lat_core": -36.46,
+      "era5_lon_core": -128.84,
+      "dist_error_km": 847.8
+    },
+    {
+      "date": "2026-11-22",
+      "gfs_p_max_fit": 1031.27,
+      "era5_p_max_fit": 1031.3,
+      "error_hpa": -0.03,
+      "gfs_lat_core": -36.55,
+      "gfs_lon_core": -119.39,
+      "era5_lat_core": -37.32,
+      "era5_lon_core": -121.48,
+      "dist_error_km": 204.5
+    },
+    {
+      "date": "2026-11-23",
+      "gfs_p_max_fit": 1032.18,
+      "era5_p_max_fit": 1033.05,
+      "error_hpa": -0.87,
+      "gfs_lat_core": -38.16,
+      "gfs_lon_core": -107.74,
+      "era5_lat_core": -38.14,
+      "era5_lon_core": -108.65,
+      "dist_error_km": 79.6
+    },
+    {
+      "date": "2026-11-24",
+      "gfs_p_max_fit": 1033.92,
+      "era5_p_max_fit": 1033.86,
+      "error_hpa": 0.06,
+      "gfs_lat_core": -38.54,
+      "gfs_lon_core": -99.23,
+      "era5_lat_core": -38.83,
+      "era5_lon_core": -99.89,
+      "dist_error_km": 65.7
+    },
+    {
+      "date": "2026-11-25",
+      "gfs_p_max_fit": 1032.62,
+      "era5_p_max_fit": 1032.23,
+      "error_hpa": 0.39,
+      "gfs_lat_core": -37.88,
+      "gfs_lon_core": -91.93,
+      "era5_lat_core": -38.09,
+      "era5_lon_core": -92.92,
+      "dist_error_km": 89.9
+    },
+    {
+      "date": "2026-11-26",
+      "gfs_p_max_fit": 1028.38,
+      "era5_p_max_fit": 1028.35,
+      "error_hpa": 0.03,
+      "gfs_lat_core": -37.19,
+      "gfs_lon_core": -89.28,
+      "era5_lat_core": -37.22,
+      "era5_lon_core": -89.06,
+      "dist_error_km": 19.8
+    },
+    {
+      "date": "2026-11-27",
+      "gfs_p_max_fit": 1026.17,
+      "era5_p_max_fit": 1025.51,
+      "error_hpa": 0.66,
+      "gfs_lat_core": -35.91,
+      "gfs_lon_core": -87.53,
+      "era5_lat_core": -36.37,
+      "era5_lon_core": -87.06,
+      "dist_error_km": 66.3
+    },
+    {
+      "date": "2026-11-29",
+      "gfs_p_max_fit": 1022.79,
+      "era5_p_max_fit": 1023.74,
+      "error_hpa": -0.95,
+      "gfs_lat_core": -34.16,
+      "gfs_lon_core": -87.66,
+      "era5_lat_core": -41.04,
+      "era5_lon_core": -89.93,
+      "dist_error_km": 790.6
+    },
+    {
+      "date": "2026-11-28",
+      "gfs_p_max_fit": 1022.91,
+      "era5_p_max_fit": 1022.42,
+      "error_hpa": 0.49,
+      "gfs_lat_core": -32.71,
+      "gfs_lon_core": -93.51,
+      "era5_lat_core": -33.7,
+      "era5_lon_core": -88.42,
+      "dist_error_km": 486.1
+    },
+    {
+      "date": "2026-11-30",
+      "gfs_p_max_fit": 1029.58,
+      "era5_p_max_fit": 1029.34,
+      "error_hpa": 0.24,
+      "gfs_lat_core": -43.36,
+      "gfs_lon_core": -88.76,
+      "era5_lat_core": -43.07,
+      "era5_lon_core": -88.62,
+      "dist_error_km": 34.2
+    }
+  ],
   "note": "Verificación por fecha exacta entre pronósticos GFS archivados y ERA5. Los valores nulos indican que aún no existen pares verificados suficientes; nunca se reemplazan por constantes."
 }
