@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T20:54:44.566305+00:00",
+  "generated_at": "2026-12-10T22:38:32.811825+00:00",
   "reference": "ERA5 Reanálisis",
   "skill_type": "forecast_skill_vs_era5",
   "min_pairs": 2,
