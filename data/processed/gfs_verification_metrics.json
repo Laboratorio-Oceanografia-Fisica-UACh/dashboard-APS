@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T02:18:46.185759+00:00",
+  "generated_at": "2026-12-11T23:27:07.634069+00:00",
   "algorithm_version": "v6.0_notebook_band",
   "reference": "ERA5 Reanálisis",
   "skill_type": "forecast_skill_vs_era5",
@@ -11,6 +11,7 @@
     "bias_psa_hpa": null,
     "corr_psa": null,
     "corr_lat": null,
+    "corr_lon": null,
     "dist_error_km": null,
     "willmott_d": null
   },
