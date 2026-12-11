@@ -14,9 +14,28 @@ class GridStore {
     this.manifestUrl = `${this.baseUrl}manifest.json`;
     this.manifest = null;
     this.manifestPromise = null;
+    // Caché LRU acotada: recorrer el archivo histórico a 0.5° no debe acumular
+    // todas las rejillas en RAM. 24 documentos cubren el uso normal del slider.
+    this.cacheLimit = Number.isInteger(options.cacheLimit) && options.cacheLimit > 0
+      ? options.cacheLimit
+      : 24;
     this.cache = new Map();
     this.inflight = new Map();
     this.activeController = null;
+  }
+
+  /**
+   * Inserta o reordena una rejilla en la caché LRU y expulsa la más antigua
+   * cuando se supera el límite. El Map conserva el orden de inserción.
+   */
+  _touchCache(key, grid) {
+    if (this.cache.has(key)) this.cache.delete(key);
+    this.cache.set(key, grid);
+    while (this.cache.size > this.cacheLimit) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
+    }
   }
 
   async loadManifest() {
@@ -52,7 +71,11 @@ class GridStore {
   async getGrid(modelId, date) {
     if (!modelId || !date) return null;
     const key = GridStore.key(modelId, date);
-    if (this.cache.has(key)) return this.cache.get(key);
+    if (this.cache.has(key)) {
+      const cached = this.cache.get(key);
+      this._touchCache(key, cached);
+      return cached;
+    }
 
     const manifest = await this.loadManifest();
     const modelEntries = manifest.grids[modelId];
@@ -80,7 +103,7 @@ class GridStore {
         if (!grid) {
           throw new Error(`Campo 2D ${modelId}/${date} inválido`);
         }
-        this.cache.set(key, grid);
+        this._touchCache(key, grid);
         return grid;
       })
       .finally(() => {

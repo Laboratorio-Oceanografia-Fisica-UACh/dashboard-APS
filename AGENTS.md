@@ -131,6 +131,10 @@ CORE_LAND_FILL_DELTA_HPA = 5.0
 P_THRESHOLD = 1020.0       # Fixed enclosing isobar threshold (hPa)
 R_EARTH_KM = 6371.0088     # IUGG Earth mean radius (km)
 
+# Visual layer only (never used for scientific metrics).
+VISUAL_SIGMA_CELLS = 1.0   # Normalized ocean convolution, native ERA5 cell
+ISO_BAR_LEVELS_HPA = list(range(960, 1045, 4))  # Fixed, deterministic 22 levels
+
 # Northern Patagonia Monitoring Box (Current ROI proof-of-concept):
 PATAGONIA_LAT_MIN, PATAGONIA_LAT_MAX = -45.0, -41.0
 PATAGONIA_LON_MIN, PATAGONIA_LON_MAX = -78.0, -72.0
@@ -202,14 +206,23 @@ Connecting Core $(\phi_1, \lambda_1)$ to Centroid $(\phi_2, \lambda_2)$:
 ### 3.7 Normalized Ocean Convolution (Visual Layer Only)
 $$P_{\text{smooth}} = \frac{G_\sigma * (P \cdot M)}{G_\sigma * M}$$
 Where $M$ is the boolean ocean mask ($1$ in Pacific ocean, $0$ on land or east
-of $-70.5^\circ\text{W}$ for the **visual layer**). Prevents Andean orographic
-high pressures from leaking into coastal waters.
+of $-70.5^\circ\text{W}$ for the **visual layer**) and $\sigma = 1.0$ native
+ERA5 cell (`VISUAL_SIGMA_CELLS`). This single-cell kernel damps the barometric
+reduction jump of the Andes in the $70^\circ\text{W}$–$73^\circ\text{W}$ coastal
+strip without smoothing the synoptic scale of the anticyclone. Prevents Andean
+orographic high pressures from leaking into coastal waters.
 
 **v6.0 rule:** this convolution is a display layer only. No scientific metric
 (`P_max`, `A_1020`, `I_vol`, `H_eff`, centroid, `p_patagonia`) is computed on
 `P_smooth`. Scientific masks call `generate_ocean_mask_10m(..., east_cap=None)`;
-the centroid adds `lon <= -72.0°W`. Do **not** regenerate the existing
-`web/data/grids/**` files: they already contain real smoothed display fields.
+the centroid adds `lon <= -72.0°W`. La regeneración de `web/data/grids/**` se
+realiza exclusivamente mediante el exportador oficial
+`pipeline/export_historical_grids.py`, de forma versionada y verificada: el
+backfill del Escenario 2 publica los últimos 90 días a `0.25°` y el archivo
+histórico 1993–2026 a `0.5°` (`--recent-days 90 --mid-days 3650
+--archival-res 0.5`). La edición manual de archivos bajo `web/data/grids/**`
+sigue estrictamente prohibida; toda rejilla debe provenir de un NetCDF real y
+debe quedar registrada en `manifest.json`.
 
 ---
 
@@ -223,6 +236,8 @@ dashboard-anticiclon-pacifico/
 │   ├── spatial_geometry.py          # Natural Earth 10m mask (east_cap), dA matrix, visual convolution
 │   ├── aps_metrics.py               # V6.0 engine: core band, raw-field metrics, version seal
 │   ├── calculate_aps_metrics.py     # Annual+monthly NetCDF cache, payload and WMO climatology
+│   ├── export_historical_grids.py   # Backfill versionado de rejillas 2D reales (0.25°/0.5°/1.0°)
+│   ├── grid_export.py               # Contrato uint16le_b64_v1, manifiesto y escritura atómica
 │   ├── compute_climatology.py       # Field-monthly WMO climatology (--method field) + DOY interpolation
 │   ├── download_era5.py             # Copernicus CDS API automated NetCDF downloader
 │   ├── download_gfs_forecast.py     # NOAA GFS NOMADS 7-day forecast downloader (GRIB2)
@@ -275,11 +290,20 @@ dashboard-anticiclon-pacifico/
     "display_domain": {"lat_north": -10.0, "lat_south": -56.0,
                        "lon_west": -130.0, "lon_east": -70.0},
     "core_band": {"lat_north": -21.0, "lat_south": -40.0,
-                  "lon_west": -118.0, "lon_east": -74.0, "east_limit": -73.0}
+                  "lon_west": -118.0, "lon_east": -74.0, "east_limit": -73.0},
+    "display_layer": {
+      "sigma_native_cells": 1.0,
+      "temporal_aggregation": "daily_mean_24h",
+      "grid_resolution_by_window": {
+        "recent_90_days": 0.25,
+        "archival_1993_2026": 0.5
+      }
+    }
   },
   "models": {
     "ERA5 Reanálisis": {
       "id": "era5_reanalysis",
+      "temporal_kind": "daily_mean_24h",
       "dates": ["YYYY-MM-DD", ...],
       "p_max_fit": [1026.5, ...],
       "lat_core": [-33.5, ...],
@@ -294,11 +318,21 @@ dashboard-anticiclon-pacifico/
       "p_patagonia": [1016.4, ...],
       "latest": { ... }
     },
-    "Climatología Normal OMM": { ... },
-    "NOAA GFS Pronóstico": { "is_forecast": true, ... }
+    "Climatología Normal OMM": { "temporal_kind": "monthly_field_normal", ... },
+    "NOAA GFS Pronóstico": {
+      "is_forecast": true,
+      "temporal_kind": "instantaneous_forecast",
+      ...
+    }
   }
 }
 ```
+
+Cada modelo declara además `temporal_kind` (`daily_mean_24h` en ERA5,
+`instantaneous_forecast` en GFS y `monthly_field_normal` en la climatología).
+El cliente usa ese contrato para sellar la fuente mostrada: ERA5 es una media
+diaria de 24 h que filtra la variabilidad subdiurna, mientras GFS es un campo
+sinóptico instantáneo en la hora de pronóstico `+Xh`.
 
 Los campos 2D ya **no** viajan en este payload. Cada rejilla real se publica
 como un documento independiente en `web/data/grids/<model_id>/<fecha>.json`,
@@ -322,7 +356,7 @@ legacy rows. Never publish a payload built from mixed versions.
 2. **Offline Testing & Natural Earth Shapefiles:**  
    `spatial_geometry.py` auto-downloads `ne_10m_land.zip` from Amazon S3 on first run if missing. In strict airgapped/offline sandboxes, `data/shapefiles/` must be pre-populated or tests will fail on network timeout.
 3. **Historical Maps in Frontend (`maps.js`):**  
-   To preserve instantaneous web loading (< 2 MB total bundle), the payload transmits no 2D grid: each real field is lazy-loaded from `web/data/grids/<model_id>/<fecha>.json`. `maps.js` only draws isobars when `model_id` and `date` match exactly; otherwise it shows `Campo 2D no disponible para esta fecha/modelo`. Never restore the old parametric Gaussian field: that would violate directive 2.3. Run `pipeline/export_historical_grids.py` to publish real daily fields from the local NetCDFs.
+   To preserve instantaneous web loading (< 2 MB total bundle), the payload transmits no 2D grid: each real field is lazy-loaded from `web/data/grids/<model_id>/<fecha>.json`. `maps.js` only draws isobars when `model_id` and `date` match exactly; otherwise it shows `Campo 2D no disponible para esta fecha/modelo`. Never restore the old parametric Gaussian field: that would violate directive 2.3. Run `pipeline/export_historical_grids.py` to publish real daily fields from the local NetCDFs. Los niveles de isóbaras son **fijos y deterministas**: `960–1044 hPa` cada `4 hPa` (22 niveles), con `1020 hPa` destacada en dorado y trazo discontinuo para `p < 1020 hPa`; nunca se calculan niveles adaptativos a partir de los datos del día.
 4. **Test Skipping Warning:**  
    `test_aps_physics.py` skips `test_coastal_zero_land_centers` if `web/data/aps_multimodel_metrics_lofa.csv` is missing. Ensure the pipeline has produced the CSV before declaring a 100% test pass.
 5. **Truncated Annual NetCDF + Monthly Override:**  

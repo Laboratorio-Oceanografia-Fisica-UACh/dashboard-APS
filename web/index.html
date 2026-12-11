@@ -24,7 +24,7 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
 
   <!-- Estilos Principales -->
-  <link rel="stylesheet" href="styles/main.css?v=2.2">
+  <link rel="stylesheet" href="styles/main.css?v=6.1">
 
   <!-- Plotly.js (Gráficos científicos interactivos) -->
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
@@ -212,11 +212,13 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Mapa de Presión Atmosférica (PA)</h2>
-            <p class="card-desc">Relleno en bandas de 4 hPa, isóbaras Marching Squares 2D y Par Dinámico: Núcleo (+) y
-              Centroide (◇)</p>
+            <p class="card-desc">Relleno en bandas de 4 hPa, isóbaras fijas 960–1044 hPa cada 4 hPa y Par Dinámico:
+              Núcleo (+) y Centroide (◇). Rejilla real: 0.25° en los últimos 90 días y 0.5° en el
+              archivo histórico.</p>
           </div>
           <div class="map-header-actions">
-            <span id="pressureStatusSeal" class="map-status-seal" data-kind="analysis" hidden>--</span>
+            <span id="pressureStatusSeal" class="map-status-seal" data-kind="analysis"
+              title="ERA5: media diaria de 24 h · GFS: campo sinóptico instantáneo +Xh" hidden>--</span>
             <button id="roiToggleBtn" class="map-fill-toggle" type="button" aria-pressed="false"
               title="Dibujar un área de monitoreo sobre el mapa">▣ Área</button>
             <button id="pressureFillToggle" class="map-fill-toggle" type="button" aria-pressed="true"
@@ -233,11 +235,13 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Mapa de Anomalías Espaciales de Presión Superficial</h2>
-            <p class="card-desc">ΔP(x,t) = P(x,t) − ⟨P oceánica del día⟩ en bandas de 4 hPa (Rojo: sobrepresión relativa
-              | Azul: relajación)</p>
+            <p class="card-desc">ΔP(x,t) = P(x,t) − ⟨P oceánica del día⟩ en bandas de 4 hPa (Rojo: sobrepresión
+              relativa | Azul: relajación). Hereda el contrato temporal del mapa de presión: ERA5 media
+              diaria de 24 h o GFS instantáneo +Xh.</p>
           </div>
           <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-            <span id="anomalyStatusSeal" class="map-status-seal" data-kind="analysis" hidden>--</span>
+            <span id="anomalyStatusSeal" class="map-status-seal" data-kind="analysis"
+              title="ERA5: media diaria de 24 h · GFS: campo sinóptico instantáneo +Xh" hidden>--</span>
             <span id="anomalyCoreBadge" class="badge" hidden
               style="background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); font-size: 0.75rem;">ΔP
               núcleo: -- hPa</span>
@@ -299,11 +303,15 @@
             <h2 class="card-title">Área de monitoreo seleccionada</h2>
             <span id="roiExtentBadge" class="badge badge-roi">Sin área</span>
           </div>
-          <p class="card-desc">Activa "▣ Área" en el mapa y arrastra para delimitar la zona. Mínimo 1° × 1°.</p>
+          <p class="card-desc">Activa "▣ Área" en el mapa y arrastra para delimitar la zona. Mínimo 1° × 1°
+            (recomendado max(1°, 3 pasos de rejilla)); con menos de 9 celdas se avisa baja
+            representatividad espacial.</p>
         </div>
         <button id="roiResetBtn" class="map-fill-toggle" type="button" disabled>↺ Quitar área</button>
       </div>
       <div class="card-body roi-body">
+        <div class="roi-representativity" id="roiRepresentativityNotice" role="status"
+          aria-live="polite" hidden></div>
         <div class="roi-grid">
           <div class="roi-metric">
             <span class="roi-label">Presión media</span>
@@ -341,18 +349,22 @@
     </div>
   </section>
 
-  <!-- Fila de Diagnóstico Espacial y Series Temporales Científicas (Plotly.js V6.0) -->
+  <!-- =========================================================================
+       GRÁFICOS CIENTÍFICOS V6.0 · BLOQUE A Y BLOQUE B
+       ========================================================================= -->
   <section class="charts-section">
-    <!-- Fila 1: Diagrama de Fase Espacial 2D (Centroide y Núcleo en λ vs φ) -->
-    <div class="grid-card chart-card" style="margin-bottom: 1.25rem;">
+    <!-- Bloque A: Diagnóstico cinemático y morfológico del par dinámico -->
+    <div class="grid-card chart-card" id="pairDiagnosticsCard" style="margin-bottom: 1.25rem;">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Diagrama de Fase Espacial 2D: Longitud vs. Latitud (LOFA - UACh)</h2>
-          <p class="card-desc">Trayectoria continua del Núcleo (+) y Centroide (◇) en el espacio de fase con cuadrantes
-            sinópticos</p>
+          <h2 class="card-title">Bloque A · Diagnóstico Cinemático y Morfológico del Par Dinámico</h2>
+          <p class="card-desc">Trayectoria del Núcleo (+) y del Centroide (◇) dibujada sobre el fondo
+            cartográfico real del dominio operativo (130°W → 70°W, 10°S → 56°S). Arrastra para
+            desplazar, usa la rueda o los botones +/− para acercar, y haz clic en un marcador para
+            saltar a esa fecha en el timeline.</p>
         </div>
         <div class="chart-controls-wrapper">
-          <!-- Selector de Presets Climáticos Científicos -->
+          <!-- Presets climáticos documentados -->
           <select id="climatePresetsSelect" class="preset-select"
             title="Cargar eventos climáticos históricos documentados">
             <option value="">⚡ Presets Climáticos Documentados...</option>
@@ -361,12 +373,7 @@
             <option value="1999-01-01:2000-12-31">❄️ La Niña Fuerte Post-Niño (1999–2000)</option>
             <option value="2002-05-01:2003-04-30">⚡ El Niño Moderado del Pacífico (2002–2003)</option>
             <option value="forecast">📡 Pronóstico Operativo NOAA GFS (+7 días)</option>
-            <option value="2015-05-01:2016-06-30" data-status="pending">⏳ El Niño Godzilla (2015–2016) [En descarga]
-            </option>
-            <option value="2024-01-01:2024-03-31" data-status="pending">⏳ Verano Récord 2024 [En descarga]</option>
           </select>
-
-          <!-- Chips de Intervalo Rápido Sincronizados -->
           <div class="chart-controls">
             <button class="btn-chip" data-range="30">30d</button>
             <button class="btn-chip" data-range="90">90d</button>
@@ -376,71 +383,518 @@
           </div>
         </div>
       </div>
+      <div class="pair-controls-row">
+        <div class="chart-controls" role="group" aria-label="Granularidad del par dinámico">
+          <button class="btn-chip active" data-pair-granularity="monthly">Mensual</button>
+          <button class="btn-chip" data-pair-granularity="daily">Diario (rango activo)</button>
+        </div>
+        <div class="chart-controls" role="group" aria-label="Vista del par dinámico">
+          <button class="btn-chip active" data-pair-view="trajectory">Trayectoria Espacial 2D</button>
+          <button class="btn-chip" data-pair-view="anomaly">Anomalía Vectorial vs Normal</button>
+        </div>
+        <div class="chart-controls" role="group" aria-label="Vista del mapa">
+          <button id="pairFitDataBtn" class="btn-chip" type="button">Ajustar a la trayectoria</button>
+          <button id="pairFitDomainBtn" class="btn-chip" type="button">Dominio completo</button>
+        </div>
+        <label class="pair-anomaly-label" for="pairAnomalyMonth">Mes de anomalía:
+          <select id="pairAnomalyMonth" class="preset-select" title="Mes observado para la anomalía vectorial"></select>
+        </label>
+        <div class="custom-range-inputs">
+          <input type="date" id="chartDateFrom" class="chart-date-input" title="Fecha inicio">
+          <span class="range-sep">a</span>
+          <input type="date" id="chartDateTo" class="chart-date-input" title="Fecha fin">
+          <button id="applyCustomDateRangeBtn" class="btn-chip btn-chip-apply"
+            title="Aplicar rango de fechas">Filtrar</button>
+        </div>
+      </div>
       <div class="card-body">
-        <div id="phaseSpaceChart" class="chart-container" style="min-height: 440px;"></div>
+        <div class="pair-map-shell">
+          <div id="pairMap" class="pair-map" role="application"
+            aria-label="Mapa de trayectoria del Núcleo y Centroide del APS"></div>
+          <div class="pair-map-window-badge" id="pairWindowBadge">--</div>
+          <div class="pair-map-legend">
+            <span><i class="legend-dot legend-core"></i> Núcleo (+)</span>
+            <span><i class="legend-dot legend-centroid"></i> Centroide (◇)</span>
+            <span><i class="legend-dot legend-clim"></i> Normal 1994–2023</span>
+          </div>
+        </div>
+      </div>
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> El rectángulo ámbar delimita la banda subtropical de búsqueda del núcleo
+        (21–40°S / 118–74°W); la línea roja punteada marca el límite costero 73°W y la caja celeste la Norpatagonia
+        (41–45°S / 78–72°W). Una trayectoria que se separa de la normal 1994–2023 indica un estado sinóptico
+        no habitual; la pestaña de anomalía vectorial cuantifica ese desplazamiento para el mes elegido.
       </div>
     </div>
 
-    <!-- Fila 2: Series de Tiempo en 2 Columnas -->
-    <div class="charts-grid">
-      <!-- Gráfico 2: Intensidad Presión Superficial (P_max) y Espesor Efectivo -->
+    <!-- Paneles compañeros del Bloque A -->
+    <div class="charts-grid" style="margin-bottom: 1.25rem;">
       <div class="grid-card chart-card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Intensidad Central (P<sub>max</sub>) y Espesor Efectivo (H̄)</h2>
-            <p class="card-desc">Presión barométrica continua en el núcleo (hPa) y espesor medio del domo</p>
-          </div>
-          <div class="custom-range-inputs">
-            <input type="date" id="chartDateFrom" class="chart-date-input" title="Fecha inicio">
-            <span class="range-sep">a</span>
-            <input type="date" id="chartDateTo" class="chart-date-input" title="Fecha fin">
-            <button id="applyCustomDateRangeBtn" class="btn-chip btn-chip-apply"
-              title="Aplicar rango de fechas">Filtrar</button>
-          </div>
-        </div>
-        <div class="card-body chart-body-fixed">
-          <div id="pressureChart" class="chart-container"></div>
-        </div>
-      </div>
-
-      <!-- Gráfico 3: Posición del Centro (Latitud y Longitud) -->
-      <div class="grid-card chart-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Cinemática del Par Dinámico (Latitud y Longitud)</h2>
-            <p class="card-desc">Evolución de Latitud (°S) y Longitud (°W) para el Núcleo (+) y Centroide (◇)</p>
-          </div>
-        </div>
-        <div class="card-body chart-body-fixed">
-          <div id="positionChart" class="chart-container"></div>
-        </div>
-      </div>
-
-      <!-- Gráfico 4: Morfología y Masa (A_1020 e I_vol) -->
-      <div class="grid-card chart-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Extensión Areal (A<sub>1020</sub>) y Masa Integrada (I<sub>vol</sub>)</h2>
-            <p class="card-desc">Superficie marina con P ≥ 1020 hPa e integral de sobrepresión en la columna</p>
-          </div>
-        </div>
-        <div class="card-body chart-body-fixed">
-          <div id="morphologyChart" class="chart-container"></div>
-        </div>
-      </div>
-
-      <!-- Gráfico 5: Diagnóstico de Desacople -->
-      <div class="grid-card chart-card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Desacople Morfológico (D<sub>nc</sub>)</h2>
-            <p class="card-desc">Distancia ortodrómica núcleo–centroide (km) del par dinámico</p>
+            <h2 class="card-title">Desacople Morfológico D<sub>nc</sub></h2>
+            <p class="card-desc">Distancia ortodrómica núcleo–centroide, con umbral de 300 km y color por régimen</p>
           </div>
         </div>
         <div class="card-body chart-body-fixed">
           <div id="decouplingChart" class="chart-container"></div>
         </div>
+        <div class="chart-reading-guide">
+          <strong>Lectura operativa.</strong> Sobre 300 km el cuerpo del anticiclón deja de ser concéntrico. Los
+          marcadores verdes corresponden a simetría, los ámbar a cuña costera, los rojos a bloqueo patagónico y los
+          celestes a elongación oceánica.
+        </div>
       </div>
+
+      <div class="grid-card chart-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Acimut Náutico θ</h2>
+            <p class="card-desc">Rumbo del vector núcleo → centroide, con bandas de cuña costera y bloqueo austral</p>
+          </div>
+        </div>
+        <div class="card-body chart-body-fixed">
+          <div id="azimuthChart" class="chart-container"></div>
+        </div>
+        <div class="chart-reading-guide">
+          <strong>Lectura operativa.</strong> La banda ámbar (30°–120°) señala cuñas costeras que aceleran el viento
+          sur frente a Chile central; la banda roja (120°–210°) indica bloqueos patagónicos con migración austral del
+          alta.
+        </div>
+      </div>
+    </div>
+
+    <!-- Bloque B: Series temporales sinópticas -->
+    <div class="block-heading">
+      <h2>Bloque B · Series Temporales Sinópticas</h2>
+      <p>Escalas independientes y bandas normales ±1σ (1994–2023, métrica diaria suavizada a 15 días).</p>
+    </div>
+
+    <!-- Fila 2: Series de Tiempo en 2 Columnas -->
+    <div class="charts-grid">
+      <!-- Gráfico B1: Intensidad Central P_max -->
+      <div class="grid-card chart-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Intensidad Central P<sub>max</sub> (hPa)</h2>
+            <p class="card-desc">Escala única en hPa, banda normal ±1σ y media móvil de 15 días del modelo principal</p>
+          </div>
+        </div>
+        <div class="card-body chart-body-fixed">
+          <div id="pressureChart" class="chart-container"></div>
+        </div>
+        <div class="chart-reading-guide">
+          <strong>Lectura operativa.</strong> La banda gris es la normal diaria 1994–2023 suavizada a 15 días. Una
+          serie sostenida sobre el borde superior indica un domo más intenso que lo habitual; la media móvil filtra el
+          ruido sinóptico de corto plazo.
+        </div>
+      </div>
+
+      <!-- Gráfico B2: Posición Geográfica del Par Dinámico (2 subplots) -->
+      <div class="grid-card chart-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Posición Geográfica del Par Dinámico</h2>
+            <p class="card-desc">Latitud (arriba: 10°S → 50°S) y longitud (abajo: 130°W → 70°W) con eje temporal compartido</p>
+          </div>
+        </div>
+        <div class="card-body chart-body-fixed">
+          <div id="positionChart" class="chart-container"></div>
+        </div>
+        <div class="chart-reading-guide">
+          <strong>Lectura operativa.</strong> El núcleo (+) y el centroide (◇) pueden separarse cientos de kilómetros.
+          Cuando la latitud del núcleo cae hacia 40°S y la longitud se acerca a la costa, el régimen tiende a bloqueo
+          patagónico o cuña costera.
+        </div>
+      </div>
+
+      <!-- Gráfico B3: Morfología y Masa Atmosférica (3 subplots) -->
+      <div class="grid-card chart-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Morfología y Masa Atmosférica</h2>
+            <p class="card-desc">A<sub>1020</sub>, I<sub>vol</sub> y H̄<sub>eff</sub> con escalas independientes y banda normal ±1σ</p>
+          </div>
+        </div>
+        <div class="card-body chart-body-fixed">
+          <div id="morphologyChart" class="chart-container"></div>
+        </div>
+        <div class="chart-reading-guide">
+          <strong>Lectura operativa.</strong> A<sub>1020</sub> mide la extensión del cuerpo con P ≥ 1020 hPa;
+          I<sub>vol</sub> integra la sobrepresión y H̄<sub>eff</sub> resume su espesor. Un área grande con espesor bajo
+          indica un domo elongado y débil.
+        </div>
+      </div>
+
+      <!-- Gráfico B4: Presión Caja Norpatagonia -->
+      <div class="grid-card chart-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Presión Caja Norpatagonia (41°S–45°S / 78°W–72°W)</h2>
+            <p class="card-desc">Serie p<sub>Patagonia</sub> con banda normal ±1σ y sombreado de anomalía</p>
+          </div>
+        </div>
+        <div class="card-body chart-body-fixed">
+          <div id="patagoniaChart" class="chart-container"></div>
+        </div>
+        <div class="chart-reading-guide">
+          <strong>Lectura operativa.</strong> El sombreado verde indica sobrepresión relativa (tiempo más estable y
+          seco) y el celeste déficit (paso de vaguadas). Esta caja replica la de la celda 13 del cuaderno.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       BLOQUE C · RELIEVE BAROMÉTRICO 3D (I_vol)
+       ========================================================================= -->
+  <section class="charts-section" id="surface3dSection">
+    <div class="grid-card chart-card" id="surface3dCard">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Bloque C · Relieve Barométrico 3D (I<sub>vol</sub>)</h2>
+          <p class="card-desc">Superficie real del campo de presión publicado:
+            z = max(0, P − 1020 hPa). El volumen bajo esta superficie es la Masa Barométrica
+            Integrada I<sub>vol</sub>. Rotable con el mouse.</p>
+        </div>
+        <div class="chart-controls-wrapper">
+          <div class="chart-controls" role="group" aria-label="Escala vertical del relieve">
+            <button class="btn-chip" data-surface-z="10" type="button"
+              title="Escala vertical fija 0–10 hPa (régimen sinóptico típico)">0–10</button>
+            <button class="btn-chip active" data-surface-z="14" type="button"
+              title="Escala vertical fija 0–14 hPa (por defecto)">0–14</button>
+            <button class="btn-chip" data-surface-z="20" type="button"
+              title="Escala vertical fija 0–20 hPa (eventos extremos)">0–20</button>
+            <button class="btn-chip" id="surface3dColumnsToggle" type="button"
+              aria-pressed="false"
+              title="Columnas verticales de sobrepresión local ΔP (magnitud escalar, no flujo)">▮ Columnas ΔP</button>
+            <select id="surface3dColumnDensity" class="preset-select"
+              title="Cantidad de columnas dibujadas (submuestreo uniforme)"
+              aria-label="Densidad de columnas de sobrepresión">
+              <option value="24" selected>24 columnas</option>
+              <option value="40">40 columnas</option>
+              <option value="80">80 columnas</option>
+            </select>
+            <button class="btn-chip" id="surface3dCompareToggle" type="button"
+              aria-pressed="false"
+              title="Comparar dos días reales con la misma extensión y distinta masa integrada">⇄ Comparar</button>
+            <button class="btn-chip" data-surface-z="auto" type="button"
+              title="Autoescala vertical por día (no comparable entre fechas)">Auto</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-body surface3d-body">
+        <div id="surface3dStatus" class="surface3d-status" role="status" aria-live="polite">
+          Preparando el relieve barométrico…
+        </div>
+        <div id="surface3dChart" class="surface3d-chart"></div>
+      </div>
+      <div class="surface3d-notice" id="surface3dNotice" role="note" hidden></div>
+
+      <div class="surface3d-meta" id="surface3dMeta"></div>
+
+      <div class="surface3d-audit">
+        <div class="surface3d-audit-head">
+          <span class="surface3d-audit-title">Panel de integridad numérica</span>
+          <span id="surface3dAuditSeal" class="badge badge-ui badge-ui-weak">Sin verificación</span>
+        </div>
+        <div class="surface3d-audit-grid">
+          <div class="surface3d-audit-item">
+            <span class="surface3d-audit-label">A<sub>1020</sub></span>
+            <span class="surface3d-audit-value" id="surface3dArea">N/D</span>
+            <span class="surface3d-audit-unit">M km²</span>
+            <span class="surface3d-audit-source">payload oficial · campo crudo</span>
+          </div>
+          <div class="surface3d-audit-item">
+            <span class="surface3d-audit-label">I<sub>vol</sub></span>
+            <span class="surface3d-audit-value" id="surface3dIvol">N/D</span>
+            <span class="surface3d-audit-unit">hPa·M km²</span>
+            <span class="surface3d-audit-source">payload oficial · campo crudo</span>
+          </div>
+          <div class="surface3d-audit-item">
+            <span class="surface3d-audit-label">H̄<sub>eff</sub></span>
+            <span class="surface3d-audit-value" id="surface3dHeff">N/D</span>
+            <span class="surface3d-audit-unit">hPa</span>
+            <span class="surface3d-audit-source">payload oficial · I<sub>vol</sub>/A<sub>1020</sub></span>
+          </div>
+          <div class="surface3d-audit-item surface3d-audit-item-optional">
+            <span class="surface3d-audit-label">Masa excedente</span>
+            <span class="surface3d-audit-value" id="surface3dMass">N/D</span>
+            <span class="surface3d-audit-unit">equivalente hidrostático</span>
+            <span class="surface3d-audit-source">m = (1/g)∫ΔP dA · referencia, no métrica oficial</span>
+          </div>
+        </div>
+        <p class="surface3d-audit-note" id="surface3dAuditNote"></p>
+      </div>
+
+      <!-- Comparador de escenarios sinópticos (D4). Se construye solo al abrirlo. -->
+      <div class="surface3d-compare" id="surface3dComparePanel" hidden>
+        <div class="surface3d-compare-head">
+          <div>
+            <h3 class="surface3d-compare-title">
+              Comparador de escenarios sinópticos
+              <span class="surface3d-compare-sub">misma extensión, distinta masa</span>
+            </h3>
+            <p class="surface3d-compare-desc">
+              Dos días reales del reanálisis ERA5 con extensión areal equivalente
+              (|ΔA<sub>1020</sub>|/A ≤ 3 %) y masa integrada contrastante.
+              Filtro de dominancia subtropical obligatorio:
+              P<sub>max,núcleo</sub> − 1020 ≥ H̄<sub>eff</sub>.
+              <strong id="surface3dEligibleCount">--</strong> días elegibles.
+              Ambos paneles comparten escala vertical, aspecto y cámara.
+            </p>
+          </div>
+          <div class="surface3d-compare-controls">
+            <label class="surface3d-compare-label" for="surface3dBandSelect">
+              Banda de extensión
+              <select id="surface3dBandSelect" class="preset-select"
+                title="Rango de A₁₀₂₀ en el que se busca el par de escenarios"></select>
+            </label>
+            <button class="btn-chip" id="surface3dCompareClose" type="button">Cerrar</button>
+          </div>
+        </div>
+        <div class="surface3d-compare-grid">
+          <div class="surface3d-compare-scene">
+            <div class="surface3d-scene-label" id="surface3dSceneALabel">Escenario A</div>
+            <div id="surface3dSceneA" class="surface3d-scene"></div>
+          </div>
+          <div class="surface3d-compare-scene">
+            <div class="surface3d-scene-label" id="surface3dSceneBLabel">Escenario B</div>
+            <div id="surface3dSceneB" class="surface3d-scene"></div>
+          </div>
+        </div>
+        <p class="surface3d-compare-caption" id="surface3dCompareCaption"></p>
+      </div>
+
+      <p class="surface3d-columns-note" id="surface3dColumnsNote" hidden>
+        Columnas de sobrepresión local ΔP (magnitud escalar). No representa velocidad
+        vertical <em>w</em> ni transporte integrado de vapor: en un anticiclón domina la
+        subsidencia (<em>w</em> &lt; 0) y estas columnas miden exclusivamente masa
+        atmosférica por encima del umbral de 1020 hPa.
+      </p>
+
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> La altura del relieve no es una altura física: es
+        sobrepresión respecto del umbral de 1020 hPa. Un domo extenso y bajo
+        (A<sub>1020</sub> grande, H̄<sub>eff</sub> pequeño) describe un <em>gigante de papel</em>;
+        uno igual de extenso pero alto concentra mucha más masa atmosférica. La superficie dibujada
+        es la capa visual suavizada (σ = 1 celda) y no alimenta ninguna métrica oficial.
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       ANÁLISIS HISTÓRICO Y CLIMATOLÓGICO 1994–2026 (METRIC-FIRST)
+       ========================================================================= -->
+  <section class="analysis-section" id="analysisSection">
+    <div class="section-heading">
+      <div>
+        <h2>Análisis Histórico y Climatológico 1994–2026</h2>
+        <p>Agregación <strong>metric-first</strong>: primero se calculan las métricas diarias y luego se promedian.
+          Esto elimina el sesgo de promediar campos espaciales antes de localizar el núcleo.</p>
+      </div>
+    </div>
+
+    <div class="analysis-tabs" role="tablist" aria-label="Pestañas de análisis histórico">
+      <button class="btn-chip active" data-analysis-tab="seasonal" role="tab">Ciclo Estacional</button>
+      <button class="btn-chip" data-analysis-tab="interannual" role="tab">Variabilidad Interanual</button>
+      <button class="btn-chip" data-analysis-tab="heatmap" role="tab">Mapa de Calor Año × Mes</button>
+      <button class="btn-chip" data-analysis-tab="regimes" role="tab">Regímenes Sinópticos</button>
+      <button class="btn-chip" data-analysis-tab="correlations" role="tab">Acoplamiento de Índices</button>
+    </div>
+
+    <!-- 1. Ciclo estacional -->
+    <div class="analysis-panel" data-analysis-panel="seasonal">
+      <p class="analysis-caption">Normal OMM 1994–2023 (media ±1σ y envolvente mín–máx) con superposición del año
+        seleccionado y del año anterior en línea tenue.</p>
+      <div class="analysis-grid analysis-grid-2">
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">P<sub>max</sub> (hPa)</h3></div>
+          <div class="card-body"><div id="analysisSeasonalPmax" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">A<sub>1020</sub> (10⁶ km²)</h3></div>
+          <div class="card-body"><div id="analysisSeasonalArea" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">I<sub>vol</sub> (hPa·10⁶ km²)</h3></div>
+          <div class="card-body"><div id="analysisSeasonalVol" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Latitud del Núcleo (°S)</h3></div>
+          <div class="card-body"><div id="analysisSeasonalLat" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Longitud del Núcleo (°W)</h3></div>
+          <div class="card-body"><div id="analysisSeasonalLon" class="analysis-plot"></div></div>
+        </div>
+      </div>
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> El ciclo estacional muestra la migración austral del núcleo en verano y su
+        retracción invernal. Un año fuera de la envolvente indica una configuración anómala persistente.
+      </div>
+    </div>
+
+    <!-- 2. Variabilidad interanual -->
+    <div class="analysis-panel" data-analysis-panel="interannual" hidden>
+      <p class="analysis-caption">Media anual de estados sinópticos diarios, tendencia OLS 1994–último año completo y
+        banda ±1σ interanual. El año en curso parcial se marca en rojo y con asterisco.</p>
+      <div class="analysis-grid analysis-grid-2">
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">P<sub>max</sub> anual (hPa)</h3></div>
+          <div class="card-body"><div id="analysisInterannualPmax" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">A<sub>1020</sub> anual (10⁶ km²)</h3></div>
+          <div class="card-body"><div id="analysisInterannualArea" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">I<sub>vol</sub> anual (hPa·10⁶ km²)</h3></div>
+          <div class="card-body"><div id="analysisInterannualVol" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">D<sub>nc</sub> anual (km)</h3></div>
+          <div class="card-body"><div id="analysisInterannualDist" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Latitud anual del Núcleo (°S)</h3></div>
+          <div class="card-body"><div id="analysisInterannualLat" class="analysis-plot"></div></div>
+        </div>
+      </div>
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> La recta OLS excluye el año en curso si tiene menos de 360 días. Una
+        pendiente con p ≤ 0.05 indica una tendencia decadal estadísticamente significativa.
+      </div>
+    </div>
+
+    <!-- 3. Mapa de calor -->
+    <div class="analysis-panel" data-analysis-panel="heatmap" hidden>
+      <div class="analysis-inline-controls">
+        <label for="heatmapVariableSelect">Variable de anomalía:
+          <select id="heatmapVariableSelect" class="preset-select">
+            <option value="p_max_fit">P<sub>max</sub></option>
+            <option value="area_1020">A<sub>1020</sub></option>
+            <option value="vol_integral">I<sub>vol</sub></option>
+            <option value="dist_decoupling_km">D<sub>nc</sub></option>
+            <option value="p_patagonia">p<sub>Patagonia</sub></option>
+          </select>
+        </label>
+      </div>
+      <div class="grid-card chart-card">
+        <div class="card-body"><div id="analysisHeatmapChart" class="analysis-plot analysis-plot-tall"></div></div>
+      </div>
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> Azul = déficit respecto de la normal mensual metric-first; rojo =
+        sobrepresión. Un clic en una celda sincroniza el timeline superior con ese mes.
+      </div>
+    </div>
+
+    <!-- 4. Regímenes sinópticos -->
+    <div class="analysis-panel" data-analysis-panel="regimes" hidden>
+      <p class="analysis-caption">Frecuencia porcentual de días en cada régimen sinóptico (AGENTS.md §3.6).</p>
+      <div class="analysis-grid analysis-grid-2">
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Por año (1994–2026)</h3></div>
+          <div class="card-body"><div id="analysisRegimesYearChart" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Por mes del año seleccionado</h3></div>
+          <div class="card-body"><div id="analysisRegimesMonthChart" class="analysis-plot"></div></div>
+        </div>
+      </div>
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> Simétrico = domo concéntrico; Cuña Costera = jet sur acelerado;
+        Bloqueo Patagónico = alta migratoria austral; Elongación = desacople débil o transición.
+      </div>
+    </div>
+
+    <!-- 5. Acoplamiento de índices -->
+    <div class="analysis-panel" data-analysis-panel="correlations" hidden>
+      <div class="analysis-grid analysis-grid-2">
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Matriz global de Pearson (r)</h3></div>
+          <div class="card-body"><div id="analysisCorrelationHeatmap" class="analysis-plot"></div></div>
+        </div>
+        <div class="grid-card chart-card">
+          <div class="card-header"><h3 class="card-title">Ciclo mensual de r (pares clave)</h3></div>
+          <div class="card-body"><div id="analysisCorrelationCycleChart" class="analysis-plot"></div></div>
+        </div>
+      </div>
+      <div class="chart-reading-guide">
+        <strong>Lectura operativa.</strong> Marcadores rellenos indican p ≤ 0.05; círculos abiertos, relación no
+        significativa. La matriz reproduce la celda 21 del cuaderno institucional.
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       TABLAS DE REFERENCIA Y CONSULTA
+       ========================================================================= -->
+  <section class="tables-section" id="tablesSection">
+    <div class="section-heading">
+      <div>
+        <h2>Tablas de Referencia y Consulta</h2>
+        <p>Ordena por columna, descarga la tabla visible y navega al mes o fecha con un clic. Las celdas de anomalía
+          usan tinte divergente suave.</p>
+      </div>
+    </div>
+
+    <div class="analysis-tabs" role="tablist" aria-label="Pestañas de tablas de referencia">
+      <button class="btn-chip active" data-tables-tab="annual" role="tab">Resumen Anual</button>
+      <button class="btn-chip" data-tables-tab="monthly" role="tab">Resumen Mensual</button>
+      <button class="btn-chip" data-tables-tab="climatology" role="tab">Climatología Mensual</button>
+      <button class="btn-chip" data-tables-tab="extremes" role="tab">Eventos Extremos</button>
+      <button class="btn-chip" data-tables-tab="correlations" role="tab">Correlaciones</button>
+      <button class="btn-chip" data-tables-tab="validation" role="tab">Validación Estadística</button>
+      <button class="btn-chip" data-tables-tab="coverage" role="tab">Cobertura y Calidad</button>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="annual">
+      <div class="reference-table-host" id="tablesAnnualHost"></div>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="monthly" hidden>
+      <div class="analysis-inline-controls">
+        <label for="monthlyTableYearSelect">Año:
+          <select id="monthlyTableYearSelect" class="preset-select"></select>
+        </label>
+      </div>
+      <div class="reference-table-host" id="tablesMonthlyHost"></div>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="climatology" hidden>
+      <div class="reference-table-host" id="tablesClimatologyHost"></div>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="extremes" hidden>
+      <div class="analysis-inline-controls">
+        <label for="extremesMetricSelect">Métrica:
+          <select id="extremesMetricSelect" class="preset-select">
+            <option value="p_max_fit">P<sub>max</sub></option>
+            <option value="area_1020">A<sub>1020</sub></option>
+            <option value="vol_integral">I<sub>vol</sub></option>
+            <option value="dist_decoupling_km">D<sub>nc</sub></option>
+          </select>
+        </label>
+      </div>
+      <div class="reference-table-host" id="tablesExtremesHost"></div>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="correlations" hidden>
+      <div class="reference-table-host" id="tablesCorrelationsHost"></div>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="validation" hidden>
+      <div class="reference-table-host" id="tablesValidationHost"></div>
+      <p class="table-note"><strong>Nota metodológica.</strong> La <em>concordancia climatológica mensual</em> compara
+        la serie mensual metric-first de ERA5 contra la Normal OMM 1994–2023 (n = 360 meses); el <em>skill de
+        pronóstico</em> compara NOAA GFS contra ERA5 por fecha exacta verificada y exige n ≥ 5. La coincidencia
+        climatológica es esperada porque la normal se deriva de ERA5 y no constituye una validación independiente.</p>
+    </div>
+
+    <div class="tables-panel" data-tables-panel="coverage" hidden>
+      <div class="reference-table-host" id="tablesCoverageHost"></div>
     </div>
   </section>
 
@@ -515,9 +969,11 @@
         <div class="formula-box">
           \(\Delta P_{\text{WMO}}(t) = P_{\max}(t) - P_{\max}^{\text{clim}}(\text{DOY})\)
         </div>
-        <p>La normal diaria \(P_{\max}^{\text{clim}}(\text{DOY})\) se obtiene por interpolación cúbica periódica de
-          las 12 medias mensuales de <code>climatology_monthly</code> (método <code>field_monthly</code>,
-          1994–2023). No es una anomalía espacial: para eso está el mapa de anomalías.</p>
+        <p>La normal diaria \(P_{\max}^{\text{clim}}(\text{DOY})\) se toma de la climatología diaria
+          <strong>metric-first</strong> suavizada con una ventana móvil circular de 15 días (1994–2023). Si ese
+          documento no está disponible, se recurre a la interpolación cúbica periódica de las 12 medias mensuales de
+          <code>climatology_series.json</code> (método <code>field_monthly</code>). No es una anomalía espacial: para
+          eso está el mapa de anomalías.</p>
         <button type="button" id="openAnomalyFromPressureBtn" class="btn btn-secondary"
           style="margin-top: 0.5rem; font-size: 0.82rem; padding: 0.35rem 0.75rem;">🗺️ Ver explicación del mapa de anomalías</button>
 
@@ -804,6 +1260,18 @@
           sesgo entre modelos. Sus anomalías son relativas a esa normal.
         </p>
 
+        <div style="background: rgba(0, 210, 255, 0.08); border-left: 4px solid var(--color-accent); padding: 0.75rem 1rem; border-radius: 4px; margin-top: 1rem;">
+          <p style="margin: 0; color: #e2e8f0; font-size: 0.88rem;">
+            <strong>Dos agregaciones complementarias.</strong> Los <em>mapas 2D</em> y el <em>panel ROI</em> conservan
+            la climatología <code>field_monthly</code> (promedio de campos espaciales mensuales), porque allí se compara
+            campo contra campo. Todas las <em>métricas escalares</em> (KPIs, series temporales, ciclo estacional,
+            tendencias, tablas y validación) usan agregación <strong>metric-first</strong>: primero se calculan las
+            métricas diarias y luego se promedian. La normal diaria se suaviza con una ventana móvil circular de 15 días
+            y el 29 de febrero se interpola. Esta separación evita el sesgo de promediar campos antes de localizar el
+            núcleo, que en la práctica introducía un sesgo cercano a +3.6 hPa.
+          </p>
+        </div>
+
           <h3>5. Par Dinámico, Morfología y Masa Barométrica (Metodología Dr. José Garcés Vargas)</h3>
           <p>Para erradicar la discretización espacial de 0.25° y el error de saltos espurios, el APS se define mediante
             el par cinemático acoplado:</p>
@@ -936,6 +1404,7 @@
                   <th>BIAS (Sesgo)</th>
                   <th>Corr. r (PSA)</th>
                   <th>Corr. r (Lat)</th>
+                  <th>Corr. r (Lon)</th>
                   <th>Error Espacial</th>
                   <th>Willmott (d)</th>
                 </tr>
@@ -1302,8 +1771,9 @@
               (<code>field_2026 - field_clim</code>). El dashboard separa la anomalía espacial diaria (vs media del
               dominio) de la anomalía WMO (vs normal DOY).</li>
             <li><strong>Correlaciones:</strong> el cuaderno calcula Pearson entre \(P_{\max}\), \(A_{1020}\) e
-              \(I_{\text{vol}}\) (global y por mes). El dashboard no publica esas correlaciones; publica validación
-              multimodelo.</li>
+              \(I_{\text{vol}}\) (global y por mes). El dashboard lo reproduce en la pestaña
+              <em>Acoplamiento de Índices</em> y en la tabla de correlaciones, con matriz global de 8 variables y
+              ciclo mensual de los pares clave; la validación multimodelo se conserva por separado.</li>
           </ul>
 
           <h3>5. Bloques del cuaderno y su correspondencia</h3>
@@ -1332,7 +1802,7 @@
                 <tr><td>19</td><td>Vacía</td><td>—</td><td>—</td></tr>
                 <tr><td>20</td><td>Diagnóstico integral 2D 2026 vs climatología</td><td>Mapas y métricas comparadas</td><td>KPIs y series del dashboard</td></tr>
                 <tr><td>21</td><td>Correlación de los índices</td><td>—</td><td>—</td></tr>
-                <tr><td>22</td><td>Correlaciones Pearson \(P_{\max}\)–\(A_{1020}\)–\(I_{\text{vol}}\)</td><td>Matriz global y correlaciones mensuales</td><td>No se publica; el dashboard usa validación multimodelo</td></tr>
+                <tr><td>22</td><td>Correlaciones Pearson \(P_{\max}\)–\(A_{1020}\)–\(I_{\text{vol}}\)</td><td>Matriz global y correlaciones mensuales</td><td>Matriz de 8 variables y ciclo mensual (pestaña Acoplamiento de Índices)</td></tr>
               </tbody>
             </table>
           </div>
@@ -1354,7 +1824,7 @@
                 <tr><td>Anomalía</td><td>Campo vs climatología</td><td>Espacial vs media diaria + WMO DOY</td></tr>
                 <tr><td>Pronóstico</td><td>No</td><td>GFS +0–168 h</td></tr>
                 <tr><td>Validación</td><td>No</td><td>RMSE, BIAS, r, Willmott</td></tr>
-                <tr><td>Correlaciones internas</td><td>Sí</td><td>No</td></tr>
+                <tr><td>Correlaciones internas</td><td>Sí</td><td>Sí (matriz global y ciclo mensual)</td></tr>
                 <tr><td>Salidas</td><td>CSV y figuras</td><td>Payload, CSV y mapas 2D</td></tr>
               </tbody>
             </table>
@@ -1430,14 +1900,20 @@
     </footer>
 
     <!-- Scripts del Dashboard con versión para evitar caché local -->
-    <script src="js/date_logic.js?v=5.5"></script>
+    <script src="js/aps_regimes.js?v=6.1"></script>
+    <script src="js/date_logic.js?v=6.1"></script>
     <script src="js/url_state.js?v=5.5"></script>
     <script src="js/model_selector.js?v=5.5"></script>
-    <script src="js/grid_store.js?v=5.5"></script>
-    <script src="js/roi.js?v=5.5"></script>
-    <script src="js/maps.js?v=5.5"></script>
-    <script src="js/charts.js?v=5.5"></script>
-    <script src="js/main.js?v=5.5"></script>
+    <script src="js/analysis_store.js?v=6.1"></script>
+    <script src="js/grid_store.js?v=6.1"></script>
+    <script src="js/roi.js?v=6.1"></script>
+    <script src="js/maps.js?v=6.1"></script>
+    <script src="js/pair_map.js?v=6.1"></script>
+    <script src="js/charts.js?v=6.1"></script>
+    <script src="js/analysis_charts.js?v=6.0"></script>
+    <script src="js/surface3d.js?v=6.2"></script>
+    <script src="js/tables.js?v=6.0"></script>
+    <script src="js/main.js?v=6.1"></script>
 </body>
 
 </html>

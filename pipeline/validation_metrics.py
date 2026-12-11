@@ -29,7 +29,13 @@ from pipeline.aps_metrics import (
     rmse,
     willmott_d,
 )
-from pipeline.compute_climatology import generate_doy_climatology_series
+from pipeline.compute_climatology import (
+    DEFAULT_END_YEAR,
+    DEFAULT_START_YEAR,
+    compute_monthly_metric_climatology,
+    compute_monthly_metric_series_frame,
+    generate_doy_climatology_series,
+)
 
 REQUIRED_COLUMNS = ["p_max_fit", "lat_core", "lon_core"]
 
@@ -37,8 +43,14 @@ REFERENCE_CLIMATOLOGY = "Normal OMM 1994-2023"
 REFERENCE_ERA5 = "ERA5 Reanálisis"
 
 SKILL_TYPE_CONCORDANCE = "historical_concordance"
+SKILL_TYPE_MONTHLY_CONCORDANCE = "climatology_concordance"
 SKILL_TYPE_CLIMATOLOGY = "concordance_with_climatology"
 SKILL_TYPE_FORECAST = "forecast_skill_vs_era5"
+
+CATEGORY_CLIMATOLOGY = "climatology_concordance"
+CATEGORY_FORECAST = "forecast_skill"
+
+FORECAST_MIN_PAIRS = 5
 
 
 def _to_date_frame(frame, date_column="date"):
@@ -114,6 +126,7 @@ def compute_series_metrics(model_frame, reference_frame, min_pairs=2):
         "bias_psa_hpa": None,
         "corr_psa": None,
         "corr_lat": None,
+        "corr_lon": None,
         "dist_error_km": None,
         "willmott_d": None,
     }
@@ -135,6 +148,9 @@ def compute_series_metrics(model_frame, reference_frame, min_pairs=2):
         "corr_lat": _round_or_none(
             pearson_r(merged["lat_core_model"], merged["lat_core_ref"]), 3
         ),
+        "corr_lon": _round_or_none(
+            pearson_r(merged["lon_core_model"], merged["lon_core_ref"]), 3
+        ),
         "dist_error_km": _round_or_none(
             mean_geodesic_distance(
                 merged["lat_core_model"], merged["lon_core_model"],
@@ -149,12 +165,12 @@ def compute_series_metrics(model_frame, reference_frame, min_pairs=2):
     return metrics
 
 
-def skill_rating(willmott_value, n_pairs):
+def skill_rating(willmott_value, n_pairs, min_required=2):
     """
     Traduce el índice de Willmott a una etiqueta y clase visual.
     """
-    if n_pairs < 2 or willmott_value is None:
-        return "N/D", "badge-info"
+    if n_pairs < min_required or willmott_value is None:
+        return "Muestra insuficiente", "badge-accent"
     if willmott_value >= 0.95:
         return "Excelente", "badge-success"
     if willmott_value >= 0.85:
@@ -164,28 +180,36 @@ def skill_rating(willmott_value, n_pairs):
     return "Limitado", "badge-accent"
 
 
-def _build_row(model, type_label, reference, skill_type, metrics, note):
+def _build_row(model, type_label, reference, skill_type, metrics, note,
+               category=CATEGORY_CLIMATOLOGY, min_required=2, extra=None):
     """
     Ensambla una fila del contrato validation_metrics.
     """
-    rating, badge = skill_rating(metrics["willmott_d"], metrics["n_pairs"])
-    return {
+    rating, badge = skill_rating(
+        metrics["willmott_d"], metrics["n_pairs"], min_required=min_required
+    )
+    row = {
         "model": model,
         "type": type_label,
         "reference": reference,
         "skill_type": skill_type,
+        "category": category,
         "n_pairs": int(metrics["n_pairs"]),
         "period": metrics.get("period"),
         "rmse_psa_hpa": metrics["rmse_psa_hpa"],
         "bias_psa_hpa": metrics["bias_psa_hpa"],
         "corr_psa": metrics["corr_psa"],
         "corr_lat": metrics["corr_lat"],
+        "corr_lon": metrics.get("corr_lon"),
         "dist_error_km": metrics["dist_error_km"],
         "willmott_d": metrics["willmott_d"],
         "skill_rating": rating,
         "skill_class": badge,
         "note": note,
     }
+    if extra:
+        row.update(extra)
+    return row
 
 
 def _climatology_frame(dates, climatology):
@@ -202,6 +226,86 @@ def _climatology_frame(dates, climatology):
         "lat_core": np.asarray(interpolators["lat_core"](doy), dtype=float),
         "lon_core": np.asarray(interpolators["lon_core"](doy), dtype=float),
     })
+
+
+def build_climatology_concordance_metrics(era5_frame, start_year=DEFAULT_START_YEAR,
+                                          end_year=DEFAULT_END_YEAR,
+                                          min_months=12):
+    """
+    Concordancia climatológica mensual metric-first (1994–2023).
+
+    Agrega el caché diario ERA5 a estados mensuales metric-first, calcula la
+    normal mensual metric-first y compara ambas series mes a mes. Evalúa la
+    consistencia del ciclo estacional sin el sesgo de promediar campos
+    espaciales antes de localizar el núcleo.
+    """
+    if era5_frame is None or len(era5_frame) == 0:
+        return None
+
+    try:
+        frame = era5_frame.copy()
+        frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+        frame = frame.loc[frame["date"].notna()].copy()
+        frame = frame.loc[
+            (frame["date"].dt.year >= int(start_year))
+            & (frame["date"].dt.year <= int(end_year))
+        ]
+        if frame.empty:
+            return None
+
+        monthly = compute_monthly_metric_series_frame(frame)
+        if monthly.empty or len(monthly) < int(min_months):
+            return None
+
+        climatology = compute_monthly_metric_climatology(
+            frame, start_year, end_year
+        )
+
+        model_dates, reference_dates = [], []
+        model_p, reference_p = [], []
+        model_lat, reference_lat = [], []
+        model_lon, reference_lon = [], []
+
+        for _, row in monthly.iterrows():
+            month = int(row["month"])
+            index = month - 1
+            if month not in climatology["months"]:
+                continue
+            ref_p = climatology["p_max_fit"]["mean"][index]
+            if ref_p is None:
+                continue
+            model_dates.append(f"{row['ym']}-15")
+            reference_dates.append(f"{row['ym']}-15")
+            model_p.append(row["p_max_fit"])
+            reference_p.append(ref_p)
+            model_lat.append(row["lat_core"])
+            reference_lat.append(climatology["lat_core"]["mean"][index])
+            model_lon.append(row["lon_core"])
+            reference_lon.append(climatology["lon_core"]["mean"][index])
+
+        if len(model_dates) < int(min_months):
+            return None
+
+        model_frame = pd.DataFrame({
+            "date": model_dates,
+            "p_max_fit": model_p,
+            "lat_core": model_lat,
+            "lon_core": model_lon,
+        })
+        reference_frame = pd.DataFrame({
+            "date": reference_dates,
+            "p_max_fit": reference_p,
+            "lat_core": reference_lat,
+            "lon_core": reference_lon,
+        })
+
+        metrics = compute_series_metrics(model_frame, reference_frame)
+        metrics["method"] = "metric_first_monthly"
+        metrics["n_months"] = int(len(model_dates))
+        return metrics
+    except Exception as error:  # noqa: BLE001 - la validación nunca debe romper el build
+        print(f"[AVISO] Concordancia climatológica mensual omitida: {error}")
+        return None
 
 
 def filter_history_by_version(history_frame):
@@ -264,12 +368,38 @@ def build_validation_metrics(era5_frame, climatology, gfs_forecast=None,
             reference=REFERENCE_CLIMATOLOGY,
             skill_type=SKILL_TYPE_CONCORDANCE,
             metrics=metrics,
+            category=CATEGORY_CLIMATOLOGY,
+            extra={"method": "field_monthly_doy"},
             note=(
                 "Concordancia histórica diaria con la Normal OMM 1994-2023. "
                 "La climatología se calcula desde ERA5, por lo que mide "
                 "representatividad climática, no habilidad independiente."
             ),
         ))
+
+        monthly = build_climatology_concordance_metrics(
+            era5_frame if era5_cache_frame is None else era5_cache_frame
+        )
+        if monthly is not None:
+            rows.append(_build_row(
+                model="ERA5 Reanálisis",
+                type_label="Concordancia climatológica mensual (metric-first)",
+                reference=REFERENCE_CLIMATOLOGY,
+                skill_type=SKILL_TYPE_MONTHLY_CONCORDANCE,
+                metrics=monthly,
+                category=CATEGORY_CLIMATOLOGY,
+                extra={
+                    "method": monthly.get("method", "metric_first_monthly"),
+                    "n": int(monthly["n_pairs"]),
+                    "n_months": int(monthly.get("n_months", monthly["n_pairs"])),
+                },
+                note=(
+                    "Compara la serie mensual meteorológica metric-first de ERA5 "
+                    "contra la Normal OMM 1994-2023 (métricas mensuales). Evalúa "
+                    "el ciclo estacional sin sesgo de suavizado espacial; la "
+                    "coincidencia es esperada porque la normal se deriva de ERA5."
+                ),
+            ))
 
     if gfs_forecast:
         gfs_frame = _to_date_frame(
@@ -289,6 +419,8 @@ def build_validation_metrics(era5_frame, climatology, gfs_forecast=None,
                 reference=REFERENCE_CLIMATOLOGY,
                 skill_type=SKILL_TYPE_CLIMATOLOGY,
                 metrics=metrics,
+                category=CATEGORY_CLIMATOLOGY,
+                extra={"method": "provisional_vs_climatology"},
                 note=(
                     "Concordancia provisional del pronóstico con la Normal OMM. "
                     "No constituye skill verificado: la referencia es "
@@ -302,18 +434,24 @@ def build_validation_metrics(era5_frame, climatology, gfs_forecast=None,
         )
         if len(history) > 0:
             cache = _to_date_frame(era5_cache_frame)
-            metrics = compute_series_metrics(history, cache, min_pairs=min_pairs)
+            metrics = compute_series_metrics(
+                history, cache, min_pairs=FORECAST_MIN_PAIRS
+            )
             rows.append(_build_row(
                 model="NOAA GFS Pronóstico",
-                type_label="Pronóstico vs ERA5 verificante",
+                type_label="Skill de pronóstico (fecha exacta)",
                 reference=REFERENCE_ERA5,
                 skill_type=SKILL_TYPE_FORECAST,
                 metrics=metrics,
+                category=CATEGORY_FORECAST,
+                min_required=FORECAST_MIN_PAIRS,
+                extra={"method": "exact_date_verification", "n": int(metrics["n_pairs"])},
                 note=(
                     "Skill de pronóstico calculado por fecha exacta entre el "
                     "historial GFS del algoritmo vigente y el reanálisis ERA5. "
-                    "Solo incluye fechas ya verificadas; con menos de dos ciclos "
-                    "nuevos se publica N/D."
+                    "Solo incluye fechas ya verificadas; con menos de "
+                    f"{FORECAST_MIN_PAIRS} pares verificados se publica N/D "
+                    "con la calificación 'Muestra insuficiente'."
                 ),
             ))
 
@@ -367,6 +505,7 @@ def compute_gfs_verification(gfs_history_frame, era5_cache_frame, min_pairs=2):
             "bias_psa_hpa": metrics["bias_psa_hpa"],
             "corr_psa": metrics["corr_psa"],
             "corr_lat": metrics["corr_lat"],
+            "corr_lon": metrics.get("corr_lon"),
             "dist_error_km": metrics["dist_error_km"],
             "willmott_d": metrics["willmott_d"],
         },

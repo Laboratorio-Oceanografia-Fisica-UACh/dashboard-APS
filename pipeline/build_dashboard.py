@@ -31,8 +31,11 @@ from pipeline.calculate_aps_metrics import (
     build_dashboard_dataset_v53,
     write_dashboard_payloads,
 )
-from pipeline.compute_climatology import load_wmo_climatology
-from pipeline.file_utils import atomic_csv_dump
+from pipeline.compute_climatology import (
+    build_metric_first_analysis,
+    load_wmo_climatology,
+)
+from pipeline.file_utils import atomic_csv_dump, atomic_json_dump
 from pipeline.grid_export import export_grid_document, normalize_grid_document
 from pipeline.paths import resolve_project_path
 from pipeline.validation_metrics import load_gfs_history
@@ -121,6 +124,14 @@ def main():
     parser.add_argument("--web-multimodel-csv", type=str,
                         default="web/data/aps_multimodel_metrics_lofa.csv",
                         help="CSV multimodelo consolidado para descarga.")
+    parser.add_argument("--analysis-output", type=str,
+                        default="data/processed/aps_analysis.json",
+                        help="JSON de análisis histórico metric-first (procesado).")
+    parser.add_argument("--web-analysis-output", type=str,
+                        default="web/data/aps_analysis.json",
+                        help="Copia web del análisis histórico metric-first.")
+    parser.add_argument("--analysis-max-bytes", type=int, default=1500000,
+                        help="Tamaño máximo del aps_analysis.json web (1.5 MB).")
     parser.add_argument("--active-start-year", type=int, default=1993,
                         help="Primer año publicado (por defecto 1993).")
     parser.add_argument("--active-end-year", type=int,
@@ -138,6 +149,8 @@ def main():
     web_output_path = resolve_project_path(args.web_output)
     web_era5_path = resolve_project_path(args.web_era5_csv)
     web_multimodel_path = resolve_project_path(args.web_multimodel_csv)
+    analysis_output_path = resolve_project_path(args.analysis_output)
+    web_analysis_output_path = resolve_project_path(args.web_analysis_output)
 
     if not climatology_path.exists():
         print(
@@ -192,6 +205,45 @@ def main():
     print(f"✅ [PAYLOAD] JSON compacto: {payload_bytes} bytes")
     atomic_csv_dump(active, web_era5_path, index=False)
     atomic_csv_dump(multimodel, web_multimodel_path, index=False)
+
+    # ------------------------------------------------------------------
+    # Documento de análisis histórico metric-first (aps_analysis.json).
+    # Se calcula sobre la ventana activa; la Normal OMM 1994–2023 queda
+    # contenida en ella. Nunca se publican NaN/Infinity.
+    # ------------------------------------------------------------------
+    gfs_forecast_present = resolve_project_path(
+        "data/processed/gfs_forecast_aps.json"
+    ).exists()
+    try:
+        analysis_document = build_metric_first_analysis(
+            active,
+            coverage_frame=active,
+            climatology_frame=frame,
+            forecast_block=True if gfs_forecast_present else None,
+        )
+    except (ValueError, KeyError) as error:
+        print(f"[ERROR] No se pudo construir aps_analysis.json: {error}")
+        sys.exit(1)
+
+    atomic_json_dump(
+        analysis_document, analysis_output_path,
+        indent=None, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    )
+    atomic_json_dump(
+        analysis_document, web_analysis_output_path,
+        indent=None, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    )
+    analysis_bytes = web_analysis_output_path.stat().st_size
+    if analysis_bytes >= args.analysis_max_bytes:
+        raise RuntimeError(
+            f"El documento web {web_analysis_output_path} tiene "
+            f"{analysis_bytes} bytes; supera el límite de "
+            f"{args.analysis_max_bytes} bytes."
+        )
+    print(f"✅ [ANÁLISIS] aps_analysis.json metric-first: {analysis_bytes} bytes")
+    print(f"✅ [ANÁLISIS] Copia procesada: {analysis_output_path}")
 
     print(
         f"✅ [BUILD] Payload con {len(active)} días "

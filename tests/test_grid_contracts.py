@@ -28,6 +28,26 @@ class TestGridContracts(unittest.TestCase):
         cls.payload_path = BASE_DIR / "web" / "data" / "latest_aps_data.json"
         cls.climatology_path = BASE_DIR / "web" / "data" / "climatology_series.json"
 
+    @staticmethod
+    def _sample_entries(entries, limit=24):
+        """
+        Muestra acotada y determinista de entradas del manifiesto.
+
+        Con el archivo histórico a 0.5° existen ~12 387 documentos; leerlos
+        todos en CI ralentizaría la suite sin aportar cobertura adicional.
+        Se toman los extremos y puntos equidistantes.
+        """
+        keys = sorted(entries)
+        if len(keys) <= limit:
+            return [(key, entries[key]) for key in keys]
+        if limit <= 1:
+            return [(keys[0], entries[keys[0]])]
+        indices = sorted({
+            round(i * (len(keys) - 1) / (limit - 1))
+            for i in range(limit)
+        })
+        return [(keys[index], entries[keys[index]]) for index in indices]
+
     def test_no_synthetic_grid_generator(self):
         """Ningún archivo JS del cliente puede contener el generador gaussiano."""
         offenders = []
@@ -38,22 +58,26 @@ class TestGridContracts(unittest.TestCase):
         self.assertEqual(offenders, [], f"Generador sintético presente en: {offenders}")
 
     def test_frontend_regime_thresholds(self):
-        """Los umbrales deben ser 300 km, 30-120° y 120-210°."""
+        """Los umbrales deben ser 300 km, 30-120° y 120-210° (fuente única)."""
         maps = (self.web_js / "maps.js").read_text(encoding="utf-8")
+        regimes = (self.web_js / "aps_regimes.js").read_text(encoding="utf-8")
         main = (self.web_js / "main.js").read_text(encoding="utf-8")
 
         self.assertRegex(maps, r"distKm\s*&&\s*distKm\s*>=\s*300")
         self.assertRegex(maps, r"azimuth\s*>=\s*30\s*&&\s*azimuth\s*<\s*120")
         self.assertRegex(maps, r"azimuth\s*>=\s*120\s*&&\s*azimuth\s*<\s*210")
 
-        self.assertRegex(main, r"distDec\s*<\s*300")
-        self.assertRegex(main, r"azimuth\s*>=\s*30\s*&&\s*azimuth\s*<\s*120")
-        self.assertRegex(main, r"azimuth\s*>=\s*120\s*&&\s*azimuth\s*<\s*210")
+        # La clasificación centralizada vive en aps_regimes.js.
+        self.assertRegex(regimes, r"distance\s*<\s*300")
+        self.assertRegex(regimes, r"normalized\s*>=\s*30\s*&&\s*normalized\s*<\s*120")
+        self.assertRegex(regimes, r"normalized\s*>=\s*120\s*&&\s*normalized\s*<\s*210")
+
+        # main.js debe delegar en la fuente única, sin duplicar umbrales.
+        self.assertIn("ApsRegimes.classifyRegime", main)
+        self.assertNotRegex(main, r"azimuth\s*>=\s*30\s*&&\s*azimuth\s*<\s*120")
 
         self.assertNotRegex(maps, r"distKm\s*&&\s*distKm\s*>=\s*200")
-        self.assertNotRegex(main, r"distDec\s*<\s*200")
         self.assertNotRegex(maps, r"azimuth\s*>=\s*45")
-        self.assertNotRegex(main, r"azimuth\s*>=\s*45")
 
     def test_main_has_no_synthetic_defaults(self):
         """No deben reaparecer 1024.0, -33.5 ni -91.0 como respaldos."""
@@ -106,7 +130,7 @@ class TestGridContracts(unittest.TestCase):
 
         for model_id, entries in grids.items():
             self.assertIsInstance(entries, dict)
-            for date, entry in entries.items():
+            for date, entry in self._sample_entries(entries):
                 relative = entry.get("file")
                 self.assertTrue(relative, f"{model_id}/{date} sin archivo")
                 grid_path = (self.grids_dir / relative).resolve()
@@ -168,6 +192,46 @@ class TestGridContracts(unittest.TestCase):
             "5.0",
             "grid_store.js conserva el token de caché previo al formato compacto",
         )
+
+    def test_pressure_isobars_scale_and_cache_versions(self):
+        """Isóbaras fijas 960–1044, escala 960 y tokens ?v= actualizados."""
+        maps = (self.web_js / "maps.js").read_text(encoding="utf-8")
+
+        inicio = maps.index("const isobarConfig")
+        fin = maps.index("];", inicio)
+        bloque = maps[inicio:fin]
+        niveles = sorted(int(valor) for valor in re.findall(r"p:\s*(\d{3,4})", bloque))
+        self.assertEqual(
+            niveles,
+            list(range(960, 1045, 4)),
+            "isobarConfig debe cubrir 960–1044 hPa cada 4 hPa (22 niveles)",
+        )
+        self.assertIn("const PRESSURE_SCALE_MIN = 960;", maps)
+        self.assertIn(
+            "const PRESSURE_COLORBAR_TICKS = [960, 980, 1000, 1020, 1040];",
+            maps,
+        )
+        self.assertEqual(
+            maps.count("smoothFactor: 0"),
+            2,
+            "las dos polilíneas de Leaflet deben usar fidelidad geométrica total",
+        )
+        self.assertNotIn("smoothFactor: 0.8", maps)
+
+        index = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+        for archivo in (
+            "main.css",
+            "maps.js",
+            "roi.js",
+            "date_logic.js",
+            "grid_store.js",
+            "main.js",
+        ):
+            self.assertRegex(
+                index,
+                rf"{re.escape(archivo)}\?v=6\.1",
+                f"{archivo} debe invalidar la caché con ?v=6.1",
+            )
 
     def test_grid_validator_rejects_bad_shape(self):
         """La validación debe rechazar matrices incompletas y fechas inválidas."""

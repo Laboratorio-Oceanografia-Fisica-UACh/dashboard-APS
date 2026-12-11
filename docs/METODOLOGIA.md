@@ -128,6 +128,64 @@ $$A_{1020} = \frac{1}{10^6} \sum_{\text{mar}, P \ge 1020} dA(\phi) \quad \left[1
 $$I_{\text{vol}} = \frac{1}{10^6} \sum_{\text{mar}} \max(P - 1020.0, \, 0.0) \cdot dA(\phi) \quad \left[\text{hPa} \cdot 10^6\text{ km}^2\right]$$
 $$\bar{H}_{\text{eff}} = \frac{I_{\text{vol}}}{A_{1020}} \quad [\text{hPa}]$$
 
+### 3.4.1 Interpretación Geométrica del Relieve Barométrico (Bloque C)
+
+La Masa Barométrica Integrada admite una lectura geométrica exacta. Si se
+define la superficie de sobrepresión
+
+$$z(\phi, \lambda) = \max\left(P(\phi, \lambda) - 1020.0, \; 0\right) \quad [\text{hPa}]$$
+
+el volumen encerrado bajo ella es, por definición, la propia integral:
+
+$$I_{\text{vol}} = \int\!\!\int_{\text{mar}} z(\phi,\lambda)\, dA(\phi)$$
+
+Por lo tanto el relieve 3D del cliente **no es una simulación ni una
+aproximación**: es la representación de la misma cantidad ya publicada. Tres
+consecuencias operativas:
+
+1. **La altura del relieve es presión, no geometría.** El eje vertical se rotula
+   siempre «Sobrepresión (P − 1020 hPa)». No existen "metros" ni altura física
+   en esta vista, y por lo tanto tampoco una exageración vertical geográfica: lo
+   que se declara en pantalla es la equivalencia de escala
+   $1\ \text{hPa} \equiv k \cdot \Delta x_{\text{km}} / z_{\max}$ km.
+
+2. **La superficie publicada es la capa visual.** Las rejillas de
+   `web/data/grids/**` contienen $P_{\text{smooth}}$ ($\sigma = 1$ celda nativa,
+   §4). Por eso la vista 3D **nunca** calcula las métricas oficiales: $A_{1020}$,
+   $I_{\text{vol}}$ y $\bar{H}_{\text{eff}}$ se leen del payload, calculados por
+   el pipeline sobre el campo crudo. La integral recalculada en el cliente se
+   usa solo como **auditoría de coherencia**, con tolerancia dependiente de la
+   resolución publicada:
+
+   | Resolución | Tolerancia de auditoría | Diferencia medida en el archivo real |
+   |---|---|---|
+   | $0.25^\circ$ (ventana reciente) | $\lvert \Delta \rvert \le 1.0\%$ | $-0.14\%$ … $-1.77\%$ |
+   | $0.5^\circ$ (archivo 1993–2026) | $\lvert \Delta \rvert \le 2.5\%$ | $-0.07\%$ … $+1.30\%$ |
+
+   Bajo $I_{\text{vol}} < 5\ \text{hPa}\cdot10^6\text{km}^2$ el porcentaje deja de
+   ser informativo y se muestra solo la diferencia absoluta. La diferencia mide
+   el artefacto de suavizado y remuestreo, **no** un error de la métrica oficial.
+
+3. **Equivalente hidrostático de masa.** Con presión superficial, la masa de la
+   columna por unidad de área es $p/g$. La sobrepresión integrada admite entonces
+   una lectura en masa excedente:
+   $$m = \frac{1}{g}\int\!\!\int_{\text{mar}} \Delta P\, dA, \qquad g = 9.80665\ \text{m s}^{-2}$$
+   con $1\ \text{hPa}\cdot10^6\text{km}^2 = 10^{14}\ \text{N}$. Se rotula siempre
+   «Masa de atmósfera excedente (equivalente hidrostático)» y **no** debe
+   confundirse con masa de agua ni con transporte integrado de vapor (IVT).
+
+**Advertencia de dominio (hallazgo del archivo real).** $A_{1020}$ e
+$I_{\text{vol}}$ integran sobre `DISPLAY_DOMAIN` ($10^\circ$S–$56^\circ$S),
+mientras el núcleo subtropical se busca solo en `CORE_DOMAIN`
+($21^\circ$S–$40^\circ$S). En **1.778 de 10.665 días (17 %)** el pico del dominio
+cae fuera de la banda subtropical y la masa integrada queda dominada por un
+sistema extratropical o subpolar. Caso emblemático: **2000-09-08**, con máximo
+de $1049.54\ \text{hPa}$ a $56^\circ$S y núcleo subtropical de solo
+$1019.80\ \text{hPa}$. El cliente aplica la condición necesaria
+$P_{\max,\text{core}} - 1020 \ge \bar{H}_{\text{eff}}$ (válida porque
+$\bar{H}_{\text{eff}}$ es una media y no puede superar el máximo global) para
+avisar en la vista 3D y para excluir esos días del comparador de escenarios.
+
 ### 3.5 Centroide Barométrico Adaptativo ($\phi_c, \lambda_c$)
 Calculado sobre el campo crudo con máscara oceánica restringida a
 $\lambda \le -72.0^\circ\text{W}$ (réplica del notebook). Resuelve la
@@ -166,7 +224,22 @@ mapas. Ninguna métrica científica ($P_{\max}$, $A_{1020}$, $I_{\text{vol}}$,
 $H_{\text{eff}}$, centroide, $p_{\text{patagonia}}$) se calcula sobre el campo
 suavizado:
 $$P_{\text{smooth}}(\phi, \lambda) = \frac{G_\sigma * [P(\phi, \lambda) \cdot W(\phi, \lambda)]}{G_\sigma * W(\phi, \lambda) + \epsilon}$$
-Donde $W(\phi, \lambda) = 1.0$ en mar abierto y $0.0$ en tierra firme, derivado de la máscara vectorial Natural Earth 10m (`ne_10m_land.shp`). Los valores sobre tierra se mantienen como `NaN` estricto. Los documentos históricos de `web/data/grids/**` no se regeneran por este cambio: ya contienen campos reales.
+Donde $W(\phi, \lambda) = 1.0$ en mar abierto y $0.0$ en tierra firme, derivado de la máscara vectorial Natural Earth 10m (`ne_10m_land.shp`). Los valores sobre tierra se mantienen como `NaN` estricto.
+
+**Justificación física de $\sigma = 1.0$ celda nativa.** La reducción
+barométrica al nivel del mar sobre la Cordillera de los Andes introduce un
+salto artificial de presión entre las celdas continentales y las oceánicas
+adyacentes en la franja $70^\circ\text{W}$–$73^\circ\text{W}$. Con una
+convolución de una sola celda nativa, el filtro normalizado suaviza únicamente
+ese borde continental sin alterar la escala sinóptica del APS ($\sim 2000$–
+$4000\text{ km}$), preservando la posición del núcleo, del centroide y de la
+isóbara de $1020\text{ hPa}$. Un núcleo gaussiano más ancho difuminaría el
+gradiente costero real y desplazaría la franja de surgencia; un filtro más
+estrecho dejaría dientes de sierra en la costa. Por ello $\sigma = 1.0$ actúa
+como anti-aliasing costero determinista y no como un suavizado sinóptico. Esta
+capa es exclusivamente visual: la regeneración de `web/data/grids/**` se hace
+solo con el exportador oficial y nunca modifica las métricas científicas, que
+se calculan sobre el campo crudo.
 
 ---
 
@@ -204,15 +277,19 @@ presente en cada NetCDF de ERA5:
 1. Se promedia la presión a nivel del mar a resolución diaria y se recorta al
    dominio de visualización ($[-56^\circ\text{S}, -10^\circ\text{S}] \times
    [-130^\circ\text{W}, -70^\circ\text{W}]$). La capa visual conserva la
-   convolución normalizada y el tope -70.5°W; no altera las métricas.
-2. La resolución depende de la antigüedad de la fecha (§6.2): los últimos 90
-   días disponibles se publican a $0.25^\circ$ (185×241 celdas), el último año
-   a $0.5^\circ$ (93×121 celdas) y el resto del archivo a $1.0^\circ$ (47×61
-   celdas). No se interpola ni se rellena ninguna fecha ausente.
+   convolución normalizada de $\sigma = 1.0$ celda nativa y el tope -70.5°W;
+   no altera las métricas.
+2. La resolución sigue el **Escenario 2** de publicación (§6.2): los últimos
+   `90` días disponibles se publican a $0.25^\circ$ (185×241 celdas) y todo el
+   archivo histórico `1993–2026` a $0.5^\circ$ (93×121 celdas), sin la antigua
+   ventana intermedia a $1.0^\circ$. La invocación operativa es
+   `--recent-days 90 --mid-days 3650 --archival-res 0.5`. No se interpola ni
+   se rellena ninguna fecha ausente.
 3. Cada documento se valida contra el contrato de `pipeline/grid_export.py` y
    se escribe de forma atómica, registrándose en
    `web/data/grids/manifest.json`. Un pase reducido posterior no degrada una
-   rejilla completa ya publicada.
+   rejilla ya publicada: `export_grid_documents` conserva la de mayor
+   resolución salvo `--force` explícito.
 
 Esta estrategia garantiza que **toda isóbara visible provenga de datos
 institucionales reales**, en concordancia con la directiva 2.3 de `AGENTS.md`.
@@ -226,8 +303,16 @@ campos al payload principal ni introducir herramientas de compilación en `web/`
 | Ventana | Paso | Celdas | Resolución aproximada |
 |---|---|---|---|
 | Últimos 90 días | 0.25° | 185 × 241 | ~28 km |
-| Último año | 0.5° | 93 × 121 | ~55 km |
-| Archivo 1993–2026 | 1.0° | 47 × 61 | ~111 km |
+| Archivo histórico 1993–2026 | 0.5° | 93 × 121 | ~55 km |
+
+El **Escenario 2** publica una serie histórica homogénea a $0.5^\circ$ para
+todo el archivo `1993–2026` (~12 387 documentos) y reserva la resolución nativa
+de $0.25^\circ$ para los últimos `90` días. El peso total ronda los
+$\sim 388\text{ MiB}$, lo que deja más de un $60\%$ de margen bajo el límite de
+$1\text{ GB}$ de GitHub Pages. La invocación
+`--recent-days 90 --mid-days 3650 --archival-res 0.5` hace explícito este
+contrato en los workflows; `--archival-res 1.0` permanece disponible solo por
+compatibilidad con llamadas legadas.
 
 El tope de 0.25° no es una limitación de publicación: es la resolución nativa
 del reanálisis ERA5 para presión al nivel del mar. Por debajo de ~25 km el
@@ -235,9 +320,12 @@ gradiente barométrico del APS (~0.3–1 hPa por 100 km) queda dentro del error
 del reanálisis (~0.5–1 hPa), por lo que una malla más fina solo aportaría
 interpolación, no información.
 
-El área de monitoreo es un agregador espacial, no una lupa. Se exige un mínimo
-de 1° × 1° (≈110 km) y el panel informa siempre el número de celdas y la
-resolución efectiva junto a cada resultado.
+El área de monitoreo es un agregador espacial, no una lupa. El mínimo efectivo
+recomendado es $\max(1.0^\circ, 3\cdot\Delta)$ donde $\Delta$ es el paso real
+de la rejilla; el panel informa siempre el número de celdas, el paso y la
+resolución efectiva. Cuando el área contiene menos de $9$ celdas oceánicas se
+muestra un aviso no bloqueante de *baja representatividad espacial*, sin
+rechazar áreas guardadas en `?roi=` ni en `localStorage`.
 
 ---
 

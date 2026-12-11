@@ -14,6 +14,7 @@ Valida:
 7. Climatología calculada sobre campos medios mensuales crudos.
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -39,8 +40,12 @@ from pipeline.aps_metrics import (
     find_subtropical_center,
 )
 from pipeline.calculate_aps_metrics import _cache_has_current_version
-from pipeline.compute_climatology import build_field_climatology_document
+from pipeline.compute_climatology import (
+    build_metric_first_analysis,
+    build_field_climatology_document,
+)
 from pipeline.validation_metrics import (
+    build_climatology_concordance_metrics,
     filter_history_by_version,
     load_gfs_history,
 )
@@ -330,6 +335,114 @@ class TestFieldClimatology(unittest.TestCase):
         self.assertEqual(len(document["p_max"]), 12)
         self.assertTrue(all(-40.0 <= value <= -21.0 for value in document["lat_core"]))
         self.assertTrue(all(value > 1020.0 for value in document["p_max"]))
+
+
+def _synthetic_metric_frame(start="2000-01-01", end="2002-12-31"):
+    """Caché diario sintético con estacionalidad y dispersión realistas."""
+    dates = pd.date_range(start, end, freq="D")
+    doy = dates.dayofyear.to_numpy(dtype=float)
+    n = len(dates)
+    season = 3.0 * np.sin(2.0 * np.pi * (doy - 15.0) / 365.25)
+    return pd.DataFrame({
+        "date": dates.strftime("%Y-%m-%d"),
+        "year": dates.year,
+        "month": dates.month,
+        "day_of_year": doy,
+        "p_max_fit": 1024.0 + season,
+        "lat_core": -32.0 + 2.0 * np.sin(2.0 * np.pi * doy / 365.25),
+        "lon_core": -95.0 + 3.0 * np.cos(2.0 * np.pi * doy / 365.25),
+        "lat_centroid": -34.0 + 1.5 * np.sin(2.0 * np.pi * doy / 365.25),
+        "lon_centroid": -101.0 + 2.0 * np.cos(2.0 * np.pi * doy / 365.25),
+        "area_1020": 6.0 + 0.8 * np.sin(2.0 * np.pi * doy / 365.25),
+        "vol_integral": 24.0 + 3.0 * np.sin(2.0 * np.pi * doy / 365.25),
+        "h_eff": 3.4 + 0.2 * np.cos(2.0 * np.pi * doy / 365.25),
+        "dist_decoupling_km": 650.0 + 120.0 * np.sin(2.0 * np.pi * doy / 365.25),
+        "azimuth_deg": (50.0 + 30.0 * np.cos(2.0 * np.pi * doy / 365.25)) % 360.0,
+        "p_patagonia": 1014.0 + 1.2 * np.sin(2.0 * np.pi * doy / 365.25),
+        "algorithm_version": ALGORITHM_VERSION,
+        "core_band": "band",
+        "core_boundary": False,
+    })
+
+
+class TestMetricFirstAnalysis(unittest.TestCase):
+
+    def test_analysis_document_schema(self):
+        """aps_analysis.json debe cumplir el contrato metric-first."""
+        frame = _synthetic_metric_frame()
+        document = build_metric_first_analysis(
+            frame, coverage_frame=frame, forecast_block=True
+        )
+        self.assertIn("metadata", document)
+        self.assertIn("models", document)
+        metadata = document["metadata"]
+        self.assertEqual(metadata["algorithm_version"], ALGORITHM_VERSION)
+        self.assertEqual(metadata["aggregation_method"], "metric_first_daily_mean")
+        self.assertEqual(metadata["daily_smoothing_window_days"], 15)
+        self.assertIn("coverage", metadata)
+        self.assertGreater(metadata["coverage"]["n_days"], 0)
+
+        era5 = document["models"]["era5_reanalysis"]
+        for key in (
+            "daily_climatology_15d", "monthly_climatology", "monthly_series",
+            "annual_series", "trends_1994_last_full_year", "correlations",
+            "extremes",
+        ):
+            self.assertIn(key, era5)
+        self.assertIn("noaa_gfs_forecast", document["models"])
+        self.assertTrue(document["models"]["noaa_gfs_forecast"]["is_forecast"])
+
+        monthly_climatology = era5["monthly_climatology"]
+        self.assertEqual(len(monthly_climatology["months"]), 12)
+        self.assertEqual(len(monthly_climatology["p_max_fit"]["mean"]), 12)
+        self.assertGreater(len(era5["monthly_series"]), 0)
+        self.assertGreater(len(era5["annual_series"]), 0)
+
+    def test_daily_climatology_smoothing_and_leap_day(self):
+        """La normal diaria usa ventana de 15 días e interpola el 29 de febrero."""
+        frame = _synthetic_metric_frame()
+        daily = (
+            build_metric_first_analysis(frame, coverage_frame=frame)
+            ["models"]["era5_reanalysis"]["daily_climatology_15d"]
+        )
+        self.assertEqual(daily["window_days"], 15)
+        self.assertEqual(len(daily["mmdd"]), 366)
+        self.assertIn("02-29", daily["mmdd"])
+        index = daily["mmdd"].index("02-29")
+        expected = (
+            daily["p_max_fit_mean"][index - 1]
+            + daily["p_max_fit_mean"][index + 1]
+        ) / 2.0
+        self.assertAlmostEqual(daily["p_max_fit_mean"][index], expected, places=3)
+        self.assertEqual(len(daily["p_max_fit_std"]), 366)
+        self.assertTrue(all(
+            value is None or np.isfinite(value)
+            for value in daily["p_max_fit_std"]
+        ))
+
+    def test_monthly_metric_first_bias_is_small(self):
+        """El sesgo climático mensual metric-first debe estar en [-0.2, +0.2] hPa."""
+        cache_path = BASE_DIR / "data" / "processed" / "era5_daily_aps_metrics.csv"
+        if not cache_path.exists():
+            self.skipTest("Caché ERA5 no disponible localmente")
+        frame = pd.read_csv(cache_path)
+        metrics = build_climatology_concordance_metrics(frame)
+        self.assertIsNotNone(metrics)
+        self.assertEqual(metrics["n_pairs"], 360)
+        self.assertLessEqual(abs(metrics["bias_psa_hpa"]), 0.2)
+
+    def test_web_analysis_document_is_valid_and_small(self):
+        """El documento web debe ser JSON válido, sin NaN y < 1.5 MB."""
+        path = BASE_DIR / "web" / "data" / "aps_analysis.json"
+        if not path.exists():
+            self.skipTest("aps_analysis.json aún no generado")
+        raw = path.read_text(encoding="utf-8")
+        self.assertNotIn("NaN", raw)
+        self.assertNotIn("Infinity", raw)
+        self.assertLess(path.stat().st_size, 1_500_000)
+        document = json.loads(raw)
+        self.assertIn("metadata", document)
+        self.assertIn("models", document)
 
 
 if __name__ == "__main__":

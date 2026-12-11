@@ -247,7 +247,11 @@
 
   /**
    * Sello de estado del campo mostrado.
-   * Devuelve { kind: 'analysis'|'forecast', text }.
+   * Devuelve { kind: 'analysis'|'forecast', text, title }.
+   *
+   * Contrato temporal explícito:
+   *  - ERA5: media diaria de 24 h (filtra la variabilidad subdiurna).
+   *  - GFS: campo sinóptico instantáneo en la hora de pronóstico +Xh.
    */
   function buildStatusSeal(options) {
     const date = options && options.date;
@@ -257,13 +261,20 @@
       ? `${parsed.day} ${MESES_CORTOS[parsed.month - 1]} ${parsed.year}`
       : '--';
     if (options && options.isForecast) {
-      const hourLabel = Number.isInteger(options.forecastHour) ? `+${options.forecastHour} h` : '';
+      const hourLabel = Number.isInteger(options.forecastHour) ? `+${options.forecastHour}h` : '';
       return {
         kind: 'forecast',
-        text: [label, 'Pronóstico', hourLabel, dateLabel].filter(Boolean).join(' · ')
+        text: [label, 'Instantáneo', hourLabel, dateLabel].filter(Boolean).join(' · '),
+        title: 'GFS: campo sinóptico instantáneo en la hora de pronóstico ' +
+          (hourLabel || '+Xh') + '. No es un promedio diario.'
       };
     }
-    return { kind: 'analysis', text: `${label} · Análisis · ${dateLabel}` };
+    return {
+      kind: 'analysis',
+      text: `${label} · Media diaria (24 h) · ${dateLabel}`,
+      title: 'ERA5: promedio de 24 h que filtra la variabilidad subdiurna y ' +
+        'resume el estado sinóptico diario del anticiclón.'
+    };
   }
 
   return {

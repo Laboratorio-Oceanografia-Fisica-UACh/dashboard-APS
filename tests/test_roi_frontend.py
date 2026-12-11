@@ -39,6 +39,73 @@ class TestRoiFrontend(unittest.TestCase):
         cls.maps_js = MAPS_JS.read_text(encoding="utf-8")
         cls.index_html = INDEX_HTML.read_text(encoding="utf-8")
 
+    def test_representatividad_espacial_esta_cableada(self):
+        """El ROI debe exponer el umbral de 9 celdas y el mínimo recomendado."""
+        roi_js = (BASE_DIR / "web" / "js" / "roi.js").read_text(encoding="utf-8")
+        self.assertIn("const ROI_MIN_CELLS_RECOMMENDED = 9;", roi_js)
+        self.assertIn("roiRecommendedMinSpanDeg", roi_js)
+        self.assertIn("lowRepresentativity", roi_js)
+        self.assertIn("roiRecommendedMinSpanDeg", self.maps_js)
+        self.assertIn('id="roiRepresentativityNotice"', self.index_html)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js no disponible")
+    def test_aviso_representatividad_con_menos_de_nueve_celdas(self):
+        """nCells < 9 activa el aviso; nCells >= 9 lo desactiva."""
+        guion = r"""
+const fs = require('fs');
+const source = fs.readFileSync('web/js/roi.js', 'utf8');
+const api = new Function(source + '\nreturn { roiComputeStats, roiRecommendedMinSpanDeg };')();
+
+function field(rows, cols) {
+  const lats = [];
+  const lons = [];
+  for (let i = 0; i < rows; i += 1) lats.push(-10 - i * 0.5);
+  for (let j = 0; j < cols; j += 1) lons.push(-90 + j * 0.5);
+  const grid = lats.map(() => lons.map(() => 1022.0));
+  return { lats, lons, grid, date: '2026-01-01', modelId: 'era5_reanalysis' };
+}
+function boundsOf(f) {
+  return {
+    south: Math.min(...f.lats), north: Math.max(...f.lats),
+    west: Math.min(...f.lons), east: Math.max(...f.lons)
+  };
+}
+const chico = field(2, 2);
+const justo = field(3, 3);
+const statsChico = api.roiComputeStats(chico, boundsOf(chico), null, '2026-01-01');
+const statsJusto = api.roiComputeStats(justo, boundsOf(justo), null, '2026-01-01');
+process.stdout.write('RESULT=' + JSON.stringify({
+  chico: statsChico.lowRepresentativity,
+  chicoCeldas: statsChico.nCells,
+  justo: statsJusto.lowRepresentativity,
+  justoCeldas: statsJusto.nCells,
+  min025: api.roiRecommendedMinSpanDeg(0.25),
+  min05: api.roiRecommendedMinSpanDeg(0.5),
+  min10: api.roiRecommendedMinSpanDeg(1.0)
+}));
+"""
+        resultado = subprocess.run(
+            ["node", "-"],
+            input=guion,
+            cwd=str(BASE_DIR),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(
+            resultado.returncode, 0, f"Node falló: {resultado.stderr.strip()}"
+        )
+        salida = [l for l in resultado.stdout.splitlines() if l.startswith("RESULT=")]
+        self.assertTrue(salida, f"Salida inesperada: {resultado.stdout!r}")
+        datos = json.loads(salida[-1][len("RESULT="):])
+        self.assertEqual(datos["chicoCeldas"], 4)
+        self.assertTrue(datos["chico"], "2×2 celdas debe activar el aviso")
+        self.assertEqual(datos["justoCeldas"], 9)
+        self.assertFalse(datos["justo"], "3×3 celdas ya es representativo")
+        self.assertEqual(datos["min025"], 1.0)
+        self.assertEqual(datos["min05"], 1.5)
+        self.assertEqual(datos["min10"], 3.0)
+
     def test_origen_del_arrastre_sobrevive_al_preview(self):
         """
         removeRoiPreview() reinicia roiStart: debe llamarse ANTES de guardarlo.

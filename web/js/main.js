@@ -21,6 +21,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   let gridStore = null;
   let mapRequestToken = 0;
   let roiPanel = null;
+  let analysisStore = null;
+  let analysisCharts = null;
+  let referenceTables = null;
+  let surface3d = null;
 
   // 1. Instanciar Selector de Modelos y Mapas
   const modelSelector = new ModelSelector((selectedModelIds) => {
@@ -55,17 +59,45 @@ document.addEventListener('DOMContentLoaded', async () => {
     syncTimelineToDate(selectedDate);
   });
 
-  // 3. Cargar Datos del Pipeline (JSON)
+  // 3. Cargar Datos del Pipeline (JSON) y el análisis metric-first
+  analysisStore = new AnalysisStore();
+  const analysisPromise = analysisStore.load();
+
   try {
     rawData = await loadData();
     if (!rawData || !rawData.models) {
       throw new Error('Estructura de datos incompleta');
     }
+    await analysisPromise;
 
     // Configurar modelos en el selector
     modelSelector.setModels(rawData.models);
     chartsInstance.setData(rawData.models);
     chartsInstance.setDomain(rawData.metadata && rawData.metadata.domain);
+    chartsInstance.setAnalysisStore(analysisStore);
+
+    analysisCharts = new AnalysisCharts(analysisStore, {
+      data: rawData,
+      onDateSelected: (dateStr) => syncTimelineToDate(dateStr)
+    });
+    referenceTables = new ReferenceTables(analysisStore, {
+      data: rawData,
+      onDateSelected: (dateStr) => syncTimelineToDate(dateStr)
+    });
+
+    // Bloque C · Relieve Barométrico 3D. Se inicializa perezosamente con
+    // IntersectionObserver y solo LEE rejillas publicadas y métricas oficiales
+    // del payload: nunca calcula métricas científicas por su cuenta.
+    if (typeof ApsSurface3D !== 'undefined') {
+      surface3d = new ApsSurface3D({
+        gridStore,
+        elementId: 'surface3dChart',
+        sectionId: 'surface3dSection',
+        // El comparador A/B usa siempre ERA5, sea cual sea el modelo activo.
+        getModelById: (id) => Object.values(rawData.models)
+          .find((model) => model && model.id === id) || null
+      });
+    }
 
     // Extraer lista temporal unificada de fechas para el timeline
     initTimelineDates();
@@ -93,6 +125,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const initialDate = landing.date || timelineDates[timelineDates.length - 1];
     console.info(`[TIEMPO] Aterrizaje en ${initialDate} (${landing.reason})`);
     syncTimelineToDate(initialDate);
+
+    const initialYear = Number(String(initialDate).slice(0, 4));
+    if (analysisCharts) analysisCharts.setSelectedYear(initialYear);
+    if (referenceTables) referenceTables.setSelectedYear(initialYear);
 
   } catch (error) {
     console.error('[ERROR] Error cargando los datos del APS:', error);
@@ -157,6 +193,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     return (entries && entries[date]) || null;
   }
 
+  /**
+   * Modelo que alimenta los mapas y el relieve 3D para una fecha dada.
+   * Dentro de la ventana de pronóstico manda GFS; fuera de ella, el modelo en
+   * foco (con retroceso a ERA5 cuando el foco es el ensamble multimodelo).
+   */
+  function resolveTargetModel(dateStr) {
+    if (!rawData || !rawData.models) return null;
+    const gfsModel = getGfsModel();
+    const isForecast = !!(gfsModel && gfsModel.dates && gfsModel.dates.includes(dateStr));
+    if (isForecast && gfsModel) return gfsModel;
+
+    const focused = Object.values(rawData.models).find(
+      (model) => model && model.id === focusedModelId
+    );
+    if (!focused || focusedModelId === 'ensemble') {
+      return getEra5Model() || Object.values(rawData.models)[0];
+    }
+    return focused;
+  }
+
+  /**
+   * Sincroniza el Bloque C con la fecha, el modelo y la rejilla ya resuelta.
+   * Se invoca desde updateMapForCurrentDate para reutilizar la misma descarga.
+   */
+  function syncSurface3d(dateStr, model, grid) {
+    if (!surface3d) return;
+    surface3d.setContext({ date: dateStr, model, grid });
+  }
+
   function updateTimelinePresets() {
     if (typeof ApsDateLogic === 'undefined') return;
     const activeDate = timelineDates[currentDateIndex] || null;
@@ -199,6 +264,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!element) return;
       element.textContent = seal.text;
       element.dataset.kind = seal.kind;
+      // El tooltip explicita el contrato temporal de la fuente (24 h vs +Xh).
+      if (seal.title) element.title = seal.title;
       element.hidden = !dateStr;
     });
   }
@@ -364,17 +431,26 @@ document.addEventListener('DOMContentLoaded', async () => {
           ? manifestEntry.forecast_hour
           : fcIdx * 24;
         activeDateLabel.innerHTML = `${activeDate} <span class="timeline-forecast-badge">🛰️ GFS +${hours}h</span>`;
+        activeDateLabel.title =
+          `GFS: campo sinóptico instantáneo en +${hours}h. No es un promedio diario.`;
       } else {
         activeDateLabel.textContent = activeDate;
+        activeDateLabel.title =
+          'ERA5: media diaria de 24 h que filtra la variabilidad subdiurna.';
       }
     }
     if (datePicker) datePicker.value = activeDate;
 
     updateKpis();
+    if (chartsInstance) chartsInstance.setActiveDate(activeDate);
     updateMapForCurrentDate();
     updateTimelinePresets();
     updateCoverageNotice(activeDate);
     updateUrlDate(activeDate);
+
+    const activeYear = Number(String(activeDate).slice(0, 4));
+    if (analysisCharts) analysisCharts.setSelectedYear(activeYear);
+    if (referenceTables) referenceTables.setSelectedYear(activeYear);
   }
 
   // =========================================================================
@@ -407,6 +483,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       updateKpiFocusHint();
       updateKpis();
       updateMapForCurrentDate();
+      if (focusedModelId !== 'ensemble') {
+        if (analysisCharts) analysisCharts.setActiveModel(focusedModelId);
+        if (referenceTables) referenceTables.setActiveModel(focusedModelId);
+      }
     });
 
     updateKpiFocusHint();
@@ -426,10 +506,30 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   /**
-   * Obtiene el valor climatológico histórico del día correspondiente (DOY)
-   * de forma analítica y empírica sin ningún 1022.0 estático.
+   * Obtiene la normal diaria de P_max para la anomalía de la tarjeta KPI.
+   *
+   * Fuente prioritaria: climatología diaria metric-first suavizada a 15 días
+   * (aps_analysis.json). Respaldo: climatology_series.json (interpolación DOY
+   * de las 12 medias mensuales) solo si el análisis metric-first no está
+   * disponible. Nunca se usan constantes sintéticas.
    */
   function getClimatologyForDate(dateStr) {
+    if (analysisStore && analysisStore.isAvailable() && dateStr) {
+      const focusedModel = Object.values(rawData.models).find(
+        (model) => model && model.id === focusedModelId
+      );
+      const focusedAnalysis = focusedModel
+        ? analysisStore.getModelAnalysis(focusedModel.id)
+        : null;
+      const modelId = focusedAnalysis && !focusedAnalysis.is_forecast
+        ? focusedModel.id
+        : 'era5_reanalysis';
+      const daily = analysisStore.getDailyMetric(modelId, String(dateStr).slice(5), 'p_max_fit');
+      if (daily && Number.isFinite(daily.mean)) {
+        return daily.mean;
+      }
+    }
+
     // La serie separada se reinserta bajo la clave canónica; el id queda como
     // respaldo por si el nombre visible cambia en el futuro.
     const climModel = rawData.models['Climatología Normal OMM'] ||
@@ -445,7 +545,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let idx = climModel.dates.indexOf(dateStr);
     if (idx === -1) {
       // Búsqueda por día y mes (MM-DD) sobre la Normal OMM 1994-2023.
-      const mmdd = dateStr.slice(5);
+      const mmdd = String(dateStr).slice(5);
       for (let i = climModel.dates.length - 1; i >= 0; i--) {
         if (climModel.dates[i].slice(5) === mmdd) {
           idx = i;
@@ -518,10 +618,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (kpiAnomaly) {
         if (anom === null) {
-          kpiAnomaly.innerHTML = 'Anomalía WMO: <strong>N/D</strong>';
+          kpiAnomaly.innerHTML = 'Anomalía OMM (métrica diaria): <strong>N/D</strong>';
         } else {
           const sign = anom >= 0 ? '+' : '';
-          kpiAnomaly.innerHTML = `Anomalía WMO: <strong style="color: ${anom >= 0 ? '#fbbf24' : '#38bdf8'};">${sign}${anom.toFixed(2)} hPa</strong>`;
+          kpiAnomaly.innerHTML = `Anomalía OMM (métrica diaria): <strong style="color: ${anom >= 0 ? '#fbbf24' : '#38bdf8'};">${sign}${anom.toFixed(2)} hPa</strong>`;
         }
       }
 
@@ -549,20 +649,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (kpiDecoupling) {
         kpiDecoupling.textContent = distDec !== null ? `${distDec.toFixed(1)} km (${Number.isFinite(azimuth) ? azimuth.toFixed(1) : '--'}°)` : '-- km';
       }
-      if (kpiDecouplingBadge && distDec !== null) {
-        let badgeHtml = '';
-        if (distDec < 300) {
-          badgeHtml = '<span class="badge-regime-symmetric">Simétrico Concéntrico</span>';
-        } else if (azimuth >= 30 && azimuth < 120) {
-          badgeHtml = '<span class="badge-regime-coastal">Cuña Costera (Chile Central)</span>';
-        } else if (azimuth >= 120 && azimuth < 210) {
-          badgeHtml = '<span class="badge-regime-blocking">Bloqueo Patagónico Austral</span>';
+      if (kpiDecouplingBadge) {
+        if (distDec !== null) {
+          const regime = (typeof ApsRegimes !== 'undefined')
+            ? ApsRegimes.classifyRegime(distDec, azimuth)
+            : { badgeClass: 'badge-regime-oceanic', label: 'Sin datos' };
+          kpiDecouplingBadge.innerHTML = `<span class="${regime.badgeClass}">${regime.label}</span>`;
         } else {
-          badgeHtml = '<span class="badge-regime-oceanic">Elongación Oceánica</span>';
+          kpiDecouplingBadge.innerHTML = '<span class="badge-regime-oceanic">Sin datos</span>';
         }
-        kpiDecouplingBadge.innerHTML = badgeHtml;
-      } else if (kpiDecouplingBadge) {
-        kpiDecouplingBadge.innerHTML = '<span class="badge-regime-oceanic">Sin datos</span>';
       }
     }
   }
@@ -571,18 +666,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!mapsInstance || !rawData || timelineDates.length === 0) return;
 
     const activeDate = timelineDates[currentDateIndex];
-    const gfsModel = rawData.models['NOAA GFS Pronóstico'] || Object.values(rawData.models).find(m => m.id === 'noaa_gfs_forecast');
+    const gfsModel = getGfsModel();
     const isForecast = !!(gfsModel && gfsModel.dates && gfsModel.dates.includes(activeDate));
-
-    let targetModel = null;
-    if (isForecast && gfsModel) {
-      targetModel = gfsModel;
-    } else {
-      targetModel = Object.values(rawData.models).find(m => m.id === focusedModelId);
-      if (!targetModel || focusedModelId === 'ensemble') {
-        targetModel = rawData.models['ERA5 Reanálisis'] || Object.values(rawData.models)[0];
-      }
-    }
+    const targetModel = resolveTargetModel(activeDate);
 
     let latCore = null;
     let lonCore = null;
@@ -637,6 +723,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       ? spatialGrid.forecast_hour
       : null;
     updateStatusSeal(activeDate, isForecast, forecastHour, targetModel);
+
+    // Bloque C: misma fecha, mismo modelo y MISMA rejilla ya descargada.
+    syncSurface3d(activeDate, targetModel, spatialGrid);
 
     // Cada mapa se renderiza de forma aislada: un fallo en el mapa de presión
     // no debe impedir que se dibuje el mapa de anomalías.
@@ -808,7 +897,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       };
 
       if (rows.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#94a3b8;">Sin métricas de validación disponibles.</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#94a3b8;">Sin métricas de validación disponibles.</td></tr>';
       } else {
         tableBody.innerHTML = '';
         rows.forEach(row => {
@@ -823,13 +912,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             <td><strong>${row.model}</strong></td>
             <td title="${note}">
               <span style="font-size: 0.8rem; color: #94a3b8;">${row.type || 'N/D'}</span><br>
-              <span class="badge badge-info" style="margin-top: 4px;">${row.reference || 'Referencia N/D'}</span>
+              <span class="badge badge-info" style="margin-top: 4px;">${row.reference || 'Referencia N/D'}</span><br>
+              <small style="color: #64748b;">${row.method || 'N/D'} · n = ${row.n_pairs}</small>
             </td>
             <td><span class="badge ${badgeClass}">${row.skill_rating || 'N/D'}</span></td>
             <td>${formatValue(row.rmse_psa_hpa, 3)}</td>
             <td style="font-family: var(--font-mono);">${formatValue(row.bias_psa_hpa, 3)}</td>
             <td>${formatValue(row.corr_psa, 3)}</td>
             <td>${formatValue(row.corr_lat, 3)}</td>
+            <td>${formatValue(row.corr_lon, 3)}</td>
             <td>${formatValue(row.dist_error_km, 1)}</td>
             <td><strong style="color: ${willmottColor}">${formatValue(row.willmott_d, 3)}</strong></td>
           `;

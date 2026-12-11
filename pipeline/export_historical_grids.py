@@ -11,11 +11,12 @@ promedio diario del campo MSL real contenido en un NetCDF de ERA5, muestreado
 en el dominio físico del APS. El trazado de contornos lo realiza el cliente
 con Marching Squares sobre esos datos (web/js/maps.js).
 
-Criterio de resolución en tres niveles, siempre por submuestreo de la malla
-nativa de ERA5 (0.25°), sin interpolar ni inventar celdas:
+Criterio de resolución por submuestreo de la malla nativa de ERA5 (0.25°),
+sin interpolar ni inventar celdas:
 - Ventana operativa reciente (``--recent-days``): 0.25°, 185x241 celdas.
-- Último año (``--mid-days``): 0.5°, 93x121 celdas.
-- Resto del histórico: 1.0°, 47x61 celdas.
+- Ventana intermedia (``--mid-days``): 0.5°, 93x121 celdas.
+- Resto del histórico: ``--archival-res 0.5`` (93x121, Escenario 2) o
+  ``--archival-res 1.0`` (47x61, compatibilidad con llamadas legadas).
 
 El tope de 0.25° es la resolución nativa del reanálisis ERA5 para presión al
 nivel del mar; una malla más fina solo aportaría interpolación. Un backfill
@@ -58,8 +59,10 @@ from pipeline.spatial_geometry import (
 
 # Paso de muestreo en celdas nativas de 0.25° del producto ERA5.
 RECENT_STRIDE = 1       # 0.25° -> 185x241 (ventana operativa)
-MID_STRIDE = 2          # 0.5°  -> 93x121  (último año)
-HISTORICAL_STRIDE = 4   # 1.0°  -> 47x61   (archivo completo)
+MID_STRIDE = 2          # 0.5°  -> 93x121  (ventana intermedia)
+HISTORICAL_STRIDE = 4   # 1.0°  -> 47x61   (compatibilidad heredada)
+# Resolución del archivo anterior a --mid-days -> paso de muestreo.
+ARCHIVAL_STRIDE_BY_RES = {1.0: HISTORICAL_STRIDE, 0.5: MID_STRIDE}
 
 ANNUAL_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})\.nc$")
 MONTHLY_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})_(\d{2})\.nc$")
@@ -112,7 +115,8 @@ def fechas_corte(fecha_maxima, recent_days, mid_days):
 
     - ``recent_days > 0``: esos días se publican a 0.25°.
     - ``mid_days > 0``: los días restantes de esa ventana se publican a 0.5°.
-    - El resto del archivo se publica a 1.0°.
+    - El resto del archivo se publica a la resolución de archivo elegida
+      (``--archival-res``, 1.0° por defecto).
     """
     if fecha_maxima is None:
         return None, None
@@ -133,13 +137,20 @@ def fechas_corte(fecha_maxima, recent_days, mid_days):
     return corte_reciente, corte_medio
 
 
-def stride_para_fecha(fecha, corte_reciente, corte_medio):
-    """Resuelve el paso de muestreo aplicable a una fecha real del dataset."""
+def stride_para_fecha(
+    fecha, corte_reciente, corte_medio, archival_stride=HISTORICAL_STRIDE
+):
+    """
+    Resuelve el paso de muestreo aplicable a una fecha real del dataset.
+
+    ``archival_stride`` controla únicamente las fechas anteriores a
+    ``corte_medio``: 4 para 1.0° (compatibilidad) o 2 para 0.5° (Escenario 2).
+    """
     if corte_reciente is not None and fecha >= corte_reciente:
         return RECENT_STRIDE
     if corte_medio is not None and fecha >= corte_medio:
         return MID_STRIDE
-    return HISTORICAL_STRIDE
+    return archival_stride
 
 
 def _prepare_ocean_grid_fields(ds_slice, land_union):
@@ -155,13 +166,15 @@ def _prepare_ocean_grid_fields(ds_slice, land_union):
 
 
 def documentos_diarios(
-    ruta, cortes, fecha_inicio=None, fecha_fin=None, land_union=None, compact=True
+    ruta, cortes, fecha_inicio=None, fecha_fin=None, land_union=None,
+    compact=True, archival_stride=HISTORICAL_STRIDE
 ):
     """
     Genera un documento de rejilla real por cada día del NetCDF.
     Aplica la máscara Natural Earth 10m y la convolución normalizada marina en
-    resolución nativa antes de submuestrear a 0.25°, 0.5° o 1.0°, publicando
-    null/65535 sobre el continente y la Cordillera de los Andes.
+    resolución nativa antes de submuestrear a 0.25°, 0.5° o la resolución de
+    archivo elegida, publicando null/65535 sobre el continente y la Cordillera
+    de los Andes.
     """
     import xarray as xr
 
@@ -198,7 +211,9 @@ def documentos_diarios(
             smoothed_full = normalized_convolution_ocean(
                 raw_full, ocean_mask_full, sigma=1.0
             )
-            stride = stride_para_fecha(fecha, corte_reciente, corte_medio)
+            stride = stride_para_fecha(
+                fecha, corte_reciente, corte_medio, archival_stride
+            )
             valores = smoothed_full[::stride, ::stride]
             lats_sub = lats_full[::stride]
             lons_sub = lons_full[::stride]
@@ -267,6 +282,13 @@ def main():
         help="Días finales que se publican a 0.5° (debe ser >= --recent-days).",
     )
     parser.add_argument(
+        "--archival-res", type=float, choices=(1.0, 0.5), default=1.0,
+        help=(
+            "Paso de grilla para fechas anteriores a --mid-days: 1.0 (heredado) "
+            "o 0.5 (Escenario 2, serie histórica homogénea)."
+        ),
+    )
+    parser.add_argument(
         "--no-prune", action="store_true",
         help="No eliminar rejillas anteriores a la fecha inicial (re-exportaciones parciales).",
     )
@@ -287,6 +309,9 @@ def main():
         help="Calcular y validar sin escribir archivos.",
     )
     args = parser.parse_args()
+    archival_stride = ARCHIVAL_STRIDE_BY_RES.get(
+        float(args.archival_res), HISTORICAL_STRIDE
+    )
 
     rutas = discover_netcdf_files(args.input_dir, include_monthly=not args.no_monthly)
     if not rutas:
@@ -300,7 +325,7 @@ def main():
     print(f"   0.25° desde {corte_reciente or 'ninguna fecha'} "
           f"({RECENT_STRIDE} celdas de paso); "
           f"0.5° desde {corte_medio or 'ninguna fecha'} ({MID_STRIDE}); "
-          f"resto a {HISTORICAL_STRIDE}.")
+          f"resto a {archival_stride} (--archival-res {args.archival_res}).")
 
     # Procesamiento por archivo: un backfill del dominio extendido acumularía
     # ~5,8 GB de documentos en RAM si se generara todo antes de escribir.
@@ -333,6 +358,7 @@ def main():
             fecha_fin,
             land_union=land_union,
             compact=not args.con_anomalia,
+            archival_stride=archival_stride,
         )
         if not lote:
             continue

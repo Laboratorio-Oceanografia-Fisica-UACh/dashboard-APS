@@ -9,9 +9,21 @@
  * Laboratorio de Oceanografía Física (LOFA) - UACh.
  */
 
-const ROI_MIN_SPAN_DEG = 1.0;      // tamaño mínimo del área seleccionable
+const ROI_MIN_SPAN_DEG = 1.0;      // tamaño mínimo absoluto del área seleccionable
+const ROI_MIN_CELLS_RECOMMENDED = 9; // umbral de representatividad espacial
 const ROI_P_THRESHOLD = 1020.0;    // isóbara crítica del domo
 const ROI_EARTH_KM = 6371.0088;    // radio medio IUGG
+
+/**
+ * Mínimo efectivo recomendado para dibujar un área: tres pasos de rejilla,
+ * nunca menos de 1°. Con 0.25° sigue siendo 1.0°; con 0.5° sube a 1.5°.
+ */
+function roiRecommendedMinSpanDeg(stepDeg) {
+  const step = (typeof stepDeg === 'number' && Number.isFinite(stepDeg) && stepDeg > 0)
+    ? stepDeg
+    : 0.25;
+  return Math.max(ROI_MIN_SPAN_DEG, 3 * step);
+}
 
 function roiIndicesInRange(values, min, max) {
   const indices = [];
@@ -206,6 +218,8 @@ function roiComputeStats(field, bounds, climatology, dateStr) {
     status: 'ok',
     bounds,
     nCells,
+    lowRepresentativity: nCells < ROI_MIN_CELLS_RECOMMENDED,
+    minCellsRecommended: ROI_MIN_CELLS_RECOMMENDED,
     stepDeg,
     resolutionKm: stepDeg ? stepDeg * (Math.PI / 180) * ROI_EARTH_KM : null,
     meanHpa: mean,
@@ -241,6 +255,7 @@ class RoiPanel {
       anomaly: document.getElementById('roiAnomaly'),
       extent: document.getElementById('roiExtentBadge'),
       footnote: document.getElementById('roiFootnote'),
+      representativity: document.getElementById('roiRepresentativityNotice'),
       reset: document.getElementById('roiResetBtn')
     };
     if (this.dom.reset) {
@@ -416,6 +431,7 @@ class RoiPanel {
     if (this.dom.anomaly) this.dom.anomaly.textContent = '--';
     if (this.dom.extent) this.dom.extent.textContent = 'Sin área';
     if (this.dom.footnote) this.dom.footnote.textContent = message;
+    if (this.dom.representativity) this.dom.representativity.hidden = true;
     if (this.dom.reset) this.dom.reset.disabled = !this.bounds;
     if (typeof this.onStats === 'function') this.onStats(null);
   }
@@ -446,13 +462,22 @@ class RoiPanel {
     const km = stats.resolutionKm ? Math.round(stats.resolutionKm) : null;
     const step = stats.stepDeg ? stats.stepDeg.toFixed(2) : '--';
     const gfsNote = '';
+    const lowRep = stats.lowRepresentativity === true;
     if (this.dom.footnote) {
       this.dom.footnote.textContent =
-        `${stats.nCells} celdas · paso ${step}°` +
+        `${stats.nCells} celdas · rejilla de paso ${step}°` +
         (km ? ` ≈ ${km} km` : '') +
-        ` · agregado espacial, no una medición puntual${gfsNote}.`;
+        ` · agregado espacial, no una medición puntual${gfsNote}.` +
+        (lowRep ? ' ⚠ Baja representatividad espacial.' : '');
     }
-    this.publishCompactStats(stats, modelId, { step, km, gfsNote });
+    if (this.dom.representativity) {
+      this.dom.representativity.hidden = !lowRep;
+      this.dom.representativity.textContent = lowRep
+        ? `Baja representatividad espacial: ${stats.nCells} celdas ` +
+          `(< ${stats.minCellsRecommended} recomendadas).`
+        : '';
+    }
+    this.publishCompactStats(stats, modelId, { step, km, gfsNote, lowRep });
   }
 
   /**
@@ -473,7 +498,8 @@ class RoiPanel {
         ? 'N/D'
         : `${this.signed(stats.wmoAnomalyHpa, 1)}${z}`,
       foot: `${stats.nCells} celdas · paso ${extra.step}°` +
-        (extra.km ? ` ≈ ${extra.km} km` : ''),
+        (extra.km ? ` ≈ ${extra.km} km` : '') +
+        (extra.lowRep ? ' · ⚠ baja representatividad' : ''),
       gfs: Boolean(modelId === 'noaa_gfs_forecast')
     });
   }

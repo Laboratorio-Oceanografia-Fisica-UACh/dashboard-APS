@@ -253,14 +253,18 @@ function anomalyContourColor(value) {
 // leyenda e isóbara se lean como el mismo dato sin marcas adicionales.
 // =============================================================================
 // Escala fija: permite comparar colores entre fechas distintas sin reescalados.
-// 980 hPa cubre el mínimo observado del dominio austral y 1040 hPa los bloqueos
-// extremos; los valores fuera de rango se saturan en la clase extrema.
-const PRESSURE_SCALE_MIN = 980;
+// 960 hPa cubre los ciclones extratropicales profundos al sur de 35°S y
+// 1040 hPa los bloqueos extremos; los valores fuera de rango se saturan en la
+// clase extrema. La rampa baja en cian/celeste de alta luminosidad para
+// conservar contraste sobre la base cartográfica oscura.
+const PRESSURE_SCALE_MIN = 960;
 const PRESSURE_SCALE_MAX = 1040;
 const PRESSURE_BIN_HPA = 4;
 const PRESSURE_BIN_COUNT = Math.round(
   (PRESSURE_SCALE_MAX - PRESSURE_SCALE_MIN) / PRESSURE_BIN_HPA
 );
+// Marcas deterministas de la colorbar: no dependen de los datos del día.
+const PRESSURE_COLORBAR_TICKS = [960, 980, 1000, 1020, 1040];
 // Opacidad del relleno: suficiente para que cada banda conserve su matiz frente
 // a la colorbar sobre la base oscura, baja para no tapar isóbaras, par dinámico
 // ni retícula. El continente queda fuera del ráster, así que la costa sigue
@@ -268,7 +272,9 @@ const PRESSURE_BIN_COUNT = Math.round(
 const PRESSURE_FILL_ALPHA = 0.55;
 
 const PRESSURE_COLOR_STOPS = [
-  { p: 980, rgb: [76, 29, 149] },
+  { p: 960, rgb: [224, 242, 254] },
+  { p: 970, rgb: [125, 211, 252] },
+  { p: 980, rgb: [14, 165, 233] },
   { p: 990, rgb: [29, 78, 216] },
   { p: 1000, rgb: [8, 145, 178] },
   { p: 1010, rgb: [22, 163, 74] },
@@ -748,7 +754,12 @@ class DashboardMaps {
     const w = Math.min(...lonsIn);
     const e = Math.max(...lonsIn);
 
-    const minSpan = typeof ROI_MIN_SPAN_DEG === 'number' ? ROI_MIN_SPAN_DEG : 1.0;
+    // Mínimo efectivo recomendado: max(1.0°, 3 pasos de rejilla). Con 0.25°
+    // sigue siendo 1.0°; con 0.5° sube a 1.5° para evitar áreas de 2×2 celdas.
+    const stepDeg = Math.abs(field.lats[1] - field.lats[0]);
+    const minSpan = (typeof roiRecommendedMinSpanDeg === 'function')
+      ? roiRecommendedMinSpanDeg(stepDeg)
+      : (typeof ROI_MIN_SPAN_DEG === 'number' ? ROI_MIN_SPAN_DEG : 1.0);
     if (n - s < minSpan - 1e-9 || e - w < minSpan - 1e-9) return null;
 
     return { south: s, west: w, north: n, east: e };
@@ -1174,7 +1185,11 @@ class DashboardMaps {
     const fillToggle = document.getElementById('pressureFillToggle');
     if (fillToggle) fillToggle.disabled = !hasValidGrid;
 
-    // Niveles sinópticos completos cada 4 hPa (incluye bloqueos extremos >= 1032..1044 hPa)
+    // Niveles sinópticos fijos y deterministas cada 4 hPa: 960..1044 hPa
+    // (22 niveles). La rampa cian/celeste gana luminosidad hacia las bajas
+    // presiones para contornear ciclones extratropicales profundos sobre la
+    // base oscura. 1020 hPa se conserva en dorado y p < 1020 usa trazo
+    // discontinuo.
     const isobarConfig = [
       { p: 1044, color: '#dc2626', weight: 2.2, dash: null, highlight: false },
       { p: 1040, color: '#ef4444', weight: 2.2, dash: null, highlight: false },
@@ -1185,7 +1200,19 @@ class DashboardMaps {
       { p: 1020, color: '#f59e0b', weight: 3.2, dash: null, highlight: true }, // ISÓBARA CRÍTICA DESTACADA
       { p: 1016, color: '#0077b6', weight: 1.4, dash: '5, 4', highlight: false },
       { p: 1012, color: '#475569', weight: 1.1, dash: '3, 4', highlight: false },
-      { p: 1008, color: '#334155', weight: 1.0, dash: '2, 4', highlight: false }
+      { p: 1008, color: '#334155', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 1004, color: '#0e7490', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 1000, color: '#155e75', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 996, color: '#164e63', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 992, color: '#0c4a6e', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 988, color: '#075985', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 984, color: '#0369a1', weight: 1.0, dash: '2, 4', highlight: false },
+      { p: 980, color: '#0284c7', weight: 1.1, dash: '2, 4', highlight: false },
+      { p: 976, color: '#0ea5e9', weight: 1.1, dash: '2, 4', highlight: false },
+      { p: 972, color: '#38bdf8', weight: 1.2, dash: '2, 4', highlight: false },
+      { p: 968, color: '#7dd3fc', weight: 1.2, dash: '2, 4', highlight: false },
+      { p: 964, color: '#bae6fd', weight: 1.2, dash: '2, 4', highlight: false },
+      { p: 960, color: '#e0f2fe', weight: 1.2, dash: '2, 4', highlight: false }
     ];
 
     // Control de colisión de etiquetas: evita que los números de isóbaras
@@ -1204,7 +1231,7 @@ class DashboardMaps {
           weight: iso.weight,
           dashArray: iso.dash,
           opacity: iso.highlight ? 0.98 : 0.88,
-          smoothFactor: 0.8
+          smoothFactor: 0
         });
 
         const tooltipText = iso.highlight ?
@@ -1330,10 +1357,11 @@ class DashboardMaps {
         <div class="colorbar-title">Presión superficial (hPa)</div>
         <div class="colorbar-bar colorbar-bins"></div>
         <div class="colorbar-labels colorbar-labels--pressure">
-          <span>${PRESSURE_SCALE_MIN}</span>
-          <span>${PRESSURE_SCALE_MIN + 20}</span>
-          <span class="colorbar-tick-critical">1020</span>
-          <span>${PRESSURE_SCALE_MAX}</span>
+          ${PRESSURE_COLORBAR_TICKS.map((tick) => (
+            tick === 1020
+              ? `<span class="colorbar-tick-critical">${tick}</span>`
+              : `<span>${tick}</span>`
+          )).join('')}
         </div>
         <div class="colorbar-caption">Bandas de 4 hPa · 1020 en dorado</div>
       `;
@@ -1676,7 +1704,7 @@ class DashboardMaps {
           weight: isZero ? 2.2 : (Math.abs(level) >= 8 ? 1.8 : 1.4),
           dashArray: level < 0 ? '4, 4' : null,
           opacity: isZero ? 0.95 : 0.85,
-          smoothFactor: 0.8
+          smoothFactor: 0
         })
           .bindTooltip(
             isZero

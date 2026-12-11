@@ -6,6 +6,7 @@ Licencia: GNU AGPLv3
 """
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,6 +80,46 @@ class TestExportadorHistorico(unittest.TestCase):
         self.assertEqual(
             stride_para_fecha("1994-01-01", None, None), HISTORICAL_STRIDE
         )
+
+    def test_archival_res_configurable(self):
+        """--archival-res 0.5 debe usar el paso de 0.5° sin alterar el defecto."""
+        corte_reciente, corte_medio = fechas_corte("2026-11-10", 90, 3650)
+        self.assertEqual(
+            stride_para_fecha("1994-01-01", corte_reciente, corte_medio),
+            HISTORICAL_STRIDE,
+            "sin --archival-res el histórico conserva 1.0° por compatibilidad",
+        )
+        self.assertEqual(
+            stride_para_fecha(
+                "1994-01-01", corte_reciente, corte_medio, MID_STRIDE
+            ),
+            MID_STRIDE,
+            "--archival-res 0.5 debe publicar el histórico a 0.5°",
+        )
+        self.assertEqual(
+            stride_para_fecha("2026-11-10", corte_reciente, corte_medio, MID_STRIDE),
+            RECENT_STRIDE,
+            "la ventana reciente a 0.25° prevalece sobre la resolución de archivo",
+        )
+
+    def test_cli_help_documenta_archival_res(self):
+        """El contrato CLI debe exponer --archival-res con sus dos opciones."""
+        resultado = subprocess.run(
+            [
+                sys.executable,
+                str(BASE_DIR / "pipeline" / "export_historical_grids.py"),
+                "--help",
+            ],
+            cwd=str(BASE_DIR),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(
+            resultado.returncode, 0, f"--help falló: {resultado.stderr.strip()}"
+        )
+        self.assertIn("--archival-res", resultado.stdout)
+        self.assertIn("0.5", resultado.stdout)
 
     def test_nomenclatura_anual_y_mensual(self):
         """El exportador acepta ambos convenios, a diferencia del motor de métricas."""
