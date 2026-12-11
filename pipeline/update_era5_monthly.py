@@ -5,8 +5,10 @@ Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh
 Licencia: GNU AGPLv3
 
 Fase 4 del plan: descarga el mes anterior de presión media a nivel del mar
-(24 horas diarias), calcula las métricas V5.3 con el motor común, hace upsert
-por fecha en la caché operativa y actualiza latest_spatial_grid.json.
+(24 horas diarias), calcula las métricas V6.0 con el motor común, hace upsert
+por fecha en la caché operativa versionada y actualiza latest_spatial_grid.json.
+La rejilla display usa la máscara visual (-70.5°W); las métricas usan la
+máscara científica sin tope oriental.
 
 El flujo diario/mensual no depende del NAS: los NetCDF crudos son solo la
 entrada de este script y la caché CSV es la fuente de verdad operativa.
@@ -29,6 +31,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline.aps_metrics import (
+    ALGORITHM_VERSION,
     TRACK_LAT_NORTH,
     TRACK_LAT_SOUTH,
     TRACK_LON_WEST,
@@ -193,7 +196,11 @@ def _daily_frames_from_netcdf(nc_path, land_union):
         time_values = daily[time_dim].values
 
         cell_areas = compute_cell_areas_km2(lats, lons)
-        ocean_mask = generate_ocean_mask_10m(lats, lons, land_union)
+        # Máscara científica sin tope -70.5 y máscara visual con tope.
+        metric_mask = generate_ocean_mask_10m(
+            lats, lons, land_union, east_cap=None
+        )
+        display_mask = generate_ocean_mask_10m(lats, lons, land_union)
 
         for index, timestamp in enumerate(time_values):
             date_str = str(timestamp)[:10]
@@ -201,7 +208,8 @@ def _daily_frames_from_netcdf(nc_path, land_union):
             metrics = compute_daily_aps_metrics(
                 grid, lats, lons, date=date_str,
                 land_union=land_union, cell_areas=cell_areas,
-                ocean_mask=ocean_mask, sigma=1.0,
+                ocean_mask=metric_mask, sigma=1.0,
+                compute_display=False,
             )
             if metrics is None:
                 print(f"⚠️  Sin puntos oceánicos válidos para {date_str}; se omite.")
@@ -218,6 +226,7 @@ def _daily_frames_from_netcdf(nc_path, land_union):
                     "p_max_fit", "lat_core", "lon_core", "lat_centroid",
                     "lon_centroid", "area_1020", "vol_integral", "h_eff",
                     "dist_decoupling_km", "azimuth_deg", "p_patagonia",
+                    "algorithm_version", "core_band", "core_boundary",
                 ]},
             })
 
@@ -225,7 +234,7 @@ def _daily_frames_from_netcdf(nc_path, land_union):
             last_grid = daily.isel({time_dim: -1})
             raw_full = np.asarray(last_grid.values, dtype=float)
             smoothed_full = normalized_convolution_ocean(
-                raw_full, ocean_mask, sigma=1.0
+                raw_full, display_mask, sigma=1.0
             )
             sampled_values = smoothed_full[::WEB_GRID_STRIDE, ::WEB_GRID_STRIDE]
             mean_value = float(np.nanmean(sampled_values))
@@ -260,6 +269,18 @@ def upsert_cache(cache_path, new_rows):
     new_frame = new_frame.drop_duplicates(subset=["date"]).sort_values("date")
     if cache_path.exists():
         existing = pd.read_csv(cache_path)
+        if "algorithm_version" not in existing.columns:
+            raise ValueError(
+                f"El caché {cache_path} no declara algorithm_version. "
+                "Regenéralo con calculate_aps_metrics.py --recompute-all antes "
+                "de aplicar actualizaciones mensuales."
+            )
+        versions = set(existing["algorithm_version"].dropna().astype(str).unique())
+        if versions != {ALGORITHM_VERSION}:
+            raise ValueError(
+                f"El caché {cache_path} mezcla versiones {sorted(versions)}; "
+                f"se esperaba únicamente {ALGORITHM_VERSION}. Abortando upsert."
+            )
         existing = existing[~existing["date"].isin(new_frame["date"])]
         combined = pd.concat([existing, new_frame], ignore_index=True)
     else:

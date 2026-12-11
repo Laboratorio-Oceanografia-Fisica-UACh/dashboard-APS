@@ -4,19 +4,24 @@ Motor común de métricas del Anticiclón del Pacífico Sur (APS / ASPS).
 Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)
 Licencia: GNU AGPLv3
 
-Este módulo concentra la física V5.3 compartida por todos los modelos
-(ERA5, GFS, NCEP y futuros reanálisis/pronósticos):
+Este módulo concentra la física V6.0 compartida por todos los modelos
+(ERA5, GFS y futuros reanálisis/pronósticos):
 
-- Dominio de seguimiento y constantes físicas.
+- Dominios separados de visualización y de núcleo subtropical (notebook LOFA).
+- Detección del núcleo en la banda 21-40°S sobre el campo crudo.
 - Ajuste parabólico 2D submalla con validaciones estrictas.
-- Morfología, masa y centroide barométrico adaptativo.
+- Morfología, masa y centroide barométrico adaptativo (campo crudo).
 - Vector geodésico de desacople núcleo-centroide.
 - Presión de la caja Norpatagonia.
 - Clasificación sinóptica del régimen.
 - Métricas objetivas de validación (RMSE, BIAS, r, Willmott y distancia).
+- Sello `ALGORITHM_VERSION` para impedir mezclas metodológicas.
+
+NCEP/NCAR queda fuera de este motor (módulo legado en cuarentena).
 """
 
 import numpy as np
+from scipy.ndimage import maximum_filter
 
 from pipeline.spatial_geometry import (
     EARTH_RADIUS_KM,
@@ -25,11 +30,40 @@ from pipeline.spatial_geometry import (
     normalized_convolution_ocean,
 )
 
-# Dominio geográfico de seguimiento del APS en el Pacífico Suroriental
-TRACK_LAT_NORTH = -10.0
-TRACK_LAT_SOUTH = -56.0
-TRACK_LON_WEST = -130.0
-TRACK_LON_EAST = -70.0
+# Versión del algoritmo científico. Se sella en el caché ERA5, el historial GFS,
+# el payload web y la climatología OMM para impedir mezclas de metodologías.
+ALGORITHM_VERSION = "v6.0_notebook_band"
+
+# Dominio de despliegue (descarga, rejillas 2D, mapas, ROI y métricas de masa).
+DISPLAY_LAT_NORTH = -10.0
+DISPLAY_LAT_SOUTH = -56.0
+DISPLAY_LON_WEST = -130.0
+DISPLAY_LON_EAST = -70.0
+
+# Alias heredados: el dominio extendido sigue siendo el dominio de visualización.
+TRACK_LAT_NORTH = DISPLAY_LAT_NORTH
+TRACK_LAT_SOUTH = DISPLAY_LAT_SOUTH
+TRACK_LON_WEST = DISPLAY_LON_WEST
+TRACK_LON_EAST = DISPLAY_LON_EAST
+
+# Ventana exclusiva para detectar el núcleo subtropical del APS (banda 21-40°S).
+CORE_LAT_NORTH = -21.0
+CORE_LAT_SOUTH = -40.0
+CORE_LON_WEST = -118.0
+CORE_LON_EAST = -74.0
+
+# Respaldo del notebook cuando no hay candidatos en la banda principal.
+CORE_FALLBACK_LAT_NORTH = -22.0
+CORE_FALLBACK_LAT_SOUTH = -38.0
+CORE_FALLBACK_LON_WEST = -115.0
+CORE_FALLBACK_LON_EAST = -75.0
+
+# Límites costeros estrictos réplica de Anticiclon.ipynb (celda 4).
+CORE_EAST_LIMIT = -73.0
+CENTROID_EAST_LIMIT = -72.0
+CORE_FILTER_SIZE = 7
+CORE_FIT_WINDOW = 2
+CORE_LAND_FILL_DELTA_HPA = 5.0
 
 # Caja Norpatagonia para monitoreo de bloqueos y cuñas hacia los fiordos australes
 PATAGONIA_LAT_MIN = -45.0
@@ -50,16 +84,20 @@ REGIME_WEAK = "Desacople Débil / Transición"
 
 
 def fit_quadratic_2d(lat_sub: np.ndarray, lon_sub: np.ndarray, slp_sub: np.ndarray,
-                     lat_disc: float, lon_disc: float, p_disc: float):
+                     lat_disc: float, lon_disc: float, p_disc: float,
+                     min_valid: int = 9, round_output: bool = True):
     """
     Ajusta una parábola multivariable 2D por mínimos cuadrados en una ventana 5x5:
         P(x, y) = a*x^2 + b*y^2 + c*x*y + d*x + e*y + f
 
     Resuelve el vértice continuo nabla P = 0 validando:
-      1. Al menos 9 puntos válidos.
+      1. Al menos ``min_valid`` puntos válidos (9 por defecto; 6 en el flujo
+         réplica del notebook).
       2. Hessiano definido negativo (a < 0, b < 0, det(H) > 1e-4).
       3. Desplazamiento submalla acotado (|x*| <= 0.35, |y*| <= 0.35).
       4. Consistencia física |P_fit - P_disc| < 3.0 hPa.
+
+    ``round_output=False`` conserva la precisión continua del notebook.
 
     Si alguna validación falla, retorna el nodo discreto original.
     """
@@ -68,8 +106,9 @@ def fit_quadratic_2d(lat_sub: np.ndarray, lon_sub: np.ndarray, slp_sub: np.ndarr
     y = lat_grid.ravel()
     z = slp_sub.ravel()
 
-    valid = ~np.isnan(z)
-    if np.sum(valid) < 9:
+    # El notebook descarta NaNs y valores no físicos (< 900 hPa).
+    valid = np.isfinite(z) & (z > 900.0)
+    if np.sum(valid) < int(min_valid):
         return lat_disc, lon_disc, p_disc
 
     x = x[valid]
@@ -77,7 +116,10 @@ def fit_quadratic_2d(lat_sub: np.ndarray, lon_sub: np.ndarray, slp_sub: np.ndarr
     z = z[valid]
 
     M = np.column_stack([x**2, y**2, x * y, x, y, np.ones_like(x)])
-    coeff, _, _, _ = np.linalg.lstsq(M, z, rcond=None)
+    try:
+        coeff, _, _, _ = np.linalg.lstsq(M, z, rcond=None)
+    except np.linalg.LinAlgError:
+        return lat_disc, lon_disc, p_disc
     a, b, c, d, e, f = coeff
 
     H = np.array([[2.0 * a, c], [c, 2.0 * b]])
@@ -89,37 +131,161 @@ def fit_quadratic_2d(lat_sub: np.ndarray, lon_sub: np.ndarray, slp_sub: np.ndarr
         try:
             x_opt, y_opt = np.linalg.solve(H, grad_indep)
             if abs(x_opt) <= 0.35 and abs(y_opt) <= 0.35:
-                lon_opt = float(round(lon_disc + x_opt, 2))
-                lat_opt = float(round(lat_disc + y_opt, 2))
-                p_opt = float(round(
+                lon_raw = lon_disc + x_opt
+                lat_raw = lat_disc + y_opt
+                p_raw = (
                     a * x_opt**2 + b * y_opt**2 + c * x_opt * y_opt
-                    + d * x_opt + e * y_opt + f,
-                    2,
-                ))
+                    + d * x_opt + e * y_opt + f
+                )
                 # Validación de consistencia física contra el nodo discreto
-                if abs(p_opt - p_disc) < 3.0:
-                    return lat_opt, lon_opt, p_opt
+                if abs(p_raw - p_disc) < 3.0:
+                    if round_output:
+                        return (
+                            float(round(lat_raw, 2)),
+                            float(round(lon_raw, 2)),
+                            float(round(p_raw, 2)),
+                        )
+                    return float(lat_raw), float(lon_raw), float(p_raw)
         except np.linalg.LinAlgError:
             pass
 
     return lat_disc, lon_disc, p_disc
 
 
+def _fill_core_fit_window(slp_ocean, i_min, i_max, j_min, j_max,
+                          i_lat, j_lon, fill_delta=CORE_LAND_FILL_DELTA_HPA):
+    """
+    Extrae la ventana 5x5 del ajuste y reemplaza las celdas de tierra
+    (marcadas como -9999) por ``P_max_local - fill_delta``.
+    """
+    sub_slp_fit = slp_ocean[i_min:i_max, j_min:j_max].copy()
+    sub_slp_fit[sub_slp_fit < -1000.0] = slp_ocean[i_lat, j_lon] - fill_delta
+    return sub_slp_fit
+
+
+def find_subtropical_center(slp_2d: np.ndarray, lats: np.ndarray, lons: np.ndarray,
+                            ocean_mask: np.ndarray = None):
+    """
+    Detecta el núcleo barométrico continuo restringido a la banda subtropical
+    del ASPS, réplica literal de ``find_subtropical_monthly_center`` del
+    notebook ``Anticiclon.ipynb`` (celda 4, L168-227).
+
+    Evita altas migratorias subpolares (< -40°S) y la orografía andina
+    (> 73°W). Devuelve ``(lat, lon, p, metadata)`` con
+    ``metadata = {"candidate": "band"|"fallback", "boundary": bool}``.
+    """
+    lats = np.asarray(lats, dtype=float)
+    lons = np.asarray(lons, dtype=float)
+    slp_2d = np.asarray(slp_2d, dtype=float)
+    n_lat, n_lon = slp_2d.shape
+
+    slp_ocean = slp_2d.copy()
+    if ocean_mask is not None:
+        mask_mar = np.asarray(ocean_mask, dtype=bool)
+        slp_ocean[~mask_mar] = -9999.0
+
+    lon_grid, lat_grid = np.meshgrid(lons, lats)
+    slp_ocean[lon_grid > CORE_EAST_LIMIT] = -9999.0
+
+    if np.nanmax(slp_ocean) <= -1000.0:
+        return float("nan"), float("nan"), float("nan"), {
+            "candidate": "fallback",
+            "boundary": True,
+        }
+
+    # 1. Máximos locales en la banda subtropical (se anulan 2 celdas de borde).
+    neighborhood = maximum_filter(slp_ocean, size=CORE_FILTER_SIZE) == slp_ocean
+    neighborhood[0:2, :] = False
+    neighborhood[-2:, :] = False
+    neighborhood[:, 0:2] = False
+    neighborhood[:, -2:] = False
+
+    cand_lats_idx, cand_lons_idx = np.where(neighborhood)
+    valid_candidates = []
+    for i_lat, j_lon in zip(cand_lats_idx, cand_lons_idx):
+        lat_val = lats[i_lat]
+        lon_val = lons[j_lon]
+        if (CORE_LAT_SOUTH <= lat_val <= CORE_LAT_NORTH
+                and CORE_LON_WEST <= lon_val <= CORE_LON_EAST):
+            if slp_ocean[i_lat, j_lon] > -1000.0:
+                valid_candidates.append((i_lat, j_lon, slp_ocean[i_lat, j_lon]))
+
+    if valid_candidates:
+        valid_candidates.sort(key=lambda item: item[2], reverse=True)
+        i_lat, j_lon, _ = valid_candidates[0]
+        candidate = "band"
+    else:
+        # Respaldo del notebook: máximo absoluto en la banda subtropical marina.
+        lat_mask = (lats >= CORE_FALLBACK_LAT_SOUTH) & (lats <= CORE_FALLBACK_LAT_NORTH)
+        lon_mask = (lons >= CORE_FALLBACK_LON_WEST) & (lons <= CORE_FALLBACK_LON_EAST)
+        sub_mask = lat_mask[:, None] & lon_mask[None, :]
+        if ocean_mask is not None:
+            sub_mask = sub_mask & np.asarray(ocean_mask, dtype=bool)
+        sub_slp = np.where(sub_mask, slp_ocean, -9999.0)
+        i_lat, j_lon = np.unravel_index(np.nanargmax(sub_slp), slp_2d.shape)
+        candidate = "fallback"
+
+    boundary = bool(
+        i_lat <= 1 or i_lat >= n_lat - 2 or j_lon <= 1 or j_lon >= n_lon - 2
+    )
+
+    w = CORE_FIT_WINDOW
+    i_min, i_max = max(0, i_lat - w), min(n_lat, i_lat + w + 1)
+    j_min, j_max = max(0, j_lon - w), min(n_lon, j_lon + w + 1)
+
+    sub_slp_fit = _fill_core_fit_window(
+        slp_ocean, i_min, i_max, j_min, j_max, i_lat, j_lon
+    )
+
+    lat_disc = float(lats[i_lat])
+    lon_disc = float(lons[j_lon])
+    p_disc = float(slp_ocean[i_lat, j_lon])
+
+    lat_core, lon_core, p_max_fit = fit_quadratic_2d(
+        lats[i_min:i_max], lons[j_min:j_max], sub_slp_fit,
+        lat_disc, lon_disc, p_disc,
+        min_valid=6, round_output=False,
+    )
+
+    metadata = {
+        "candidate": candidate,
+        "boundary": boundary,
+        "lat_disc": lat_disc,
+        "lon_disc": lon_disc,
+        "p_disc": p_disc,
+    }
+    return lat_core, lon_core, p_max_fit, metadata
+
+
 def compute_morphology_and_mass_metrics(slp_2d: np.ndarray, lats: np.ndarray, lons: np.ndarray,
                                         cell_areas: np.ndarray, ocean_mask: np.ndarray,
                                         p_max: float, land_union=None, lat_core=None,
-                                        lon_core=None):
+                                        lon_core=None, centroid_mask=None,
+                                        metric_mask=None):
     """
     Calcula A_1020, I_vol, H_eff y el Centroide Barométrico Adaptativo (phi_c, lam_c).
-    Garantiza que el centroide se confine 100% en el océano Pacífico.
+
+    ``metric_mask`` define las celdas usadas por A_1020 e I_vol (por defecto la
+    máscara oceánica recibida, sin tope oriental). ``centroid_mask`` define las
+    celdas del centroide (por defecto la máscara oceánica; el llamador debe
+    aplicar el límite ``lon <= -72.0``). Garantiza que el centroide se confine
+    100% en el océano Pacífico.
     """
+    if metric_mask is None:
+        metric_mask = ocean_mask
+    if centroid_mask is None:
+        centroid_mask = ocean_mask
+
+    metric_mask = np.asarray(metric_mask, dtype=bool)
+    centroid_mask = np.asarray(centroid_mask, dtype=bool)
+
     # 1. Extensión areal A_1020 (siempre con el umbral fijo 1020 hPa)
-    mask_1020 = ocean_mask & (slp_2d >= P_THRESHOLD)
+    mask_1020 = metric_mask & (slp_2d >= P_THRESHOLD)
     a_1020 = float(round(np.sum(cell_areas[mask_1020]) / 1e6, 3))
 
     # 2. Integral de masa/volumen I_vol (siempre con el umbral fijo 1020 hPa)
     overpressure_1020 = np.maximum(slp_2d - P_THRESHOLD, 0.0)
-    overpressure_1020 = np.where(ocean_mask, overpressure_1020, 0.0)
+    overpressure_1020 = np.where(metric_mask, overpressure_1020, 0.0)
     i_vol = float(round(np.sum(overpressure_1020 * cell_areas) / 1e6, 3))
 
     # 3. Espesor efectivo H_eff
@@ -128,7 +294,7 @@ def compute_morphology_and_mass_metrics(slp_2d: np.ndarray, lats: np.ndarray, lo
     # 4. Centroide barométrico adaptativo (resuelve el colapso de mayo)
     p_base = P_THRESHOLD if p_max >= P_THRESHOLD else (p_max - 4.0)
     weights = np.maximum(slp_2d - p_base, 0.0) * cell_areas
-    weights = np.where(ocean_mask, weights, 0.0)
+    weights = np.where(centroid_mask, weights, 0.0)
     sum_w = np.sum(weights)
 
     if sum_w > 0.0:
@@ -141,7 +307,7 @@ def compute_morphology_and_mass_metrics(slp_2d: np.ndarray, lats: np.ndarray, lo
             import shapely
             if shapely.contains_xy(land_union, [lon_c], [lat_c])[0]:
                 dist_sq = (lat_grid - lat_c)**2 + (lon_grid - lon_c)**2
-                valid_ocean = ocean_mask & (weights > 0)
+                valid_ocean = centroid_mask & (weights > 0)
                 if np.any(valid_ocean):
                     best_idx = np.unravel_index(
                         np.argmin(np.where(valid_ocean, dist_sq, np.inf)),
@@ -225,12 +391,23 @@ def classify_regime(dist_km: float, theta: float) -> str:
 def compute_daily_aps_metrics(slp_2d: np.ndarray, lats: np.ndarray, lons: np.ndarray,
                               date=None, land_union=None, cell_areas=None,
                               ocean_mask=None, sigma: float = 1.0,
-                              apply_smoothing: bool = True):
+                              apply_smoothing: bool = True,
+                              compute_display: bool = True):
     """
-    Calcula todas las métricas diarias del APS con la física V5.3.
+    Calcula todas las métricas diarias del APS con la física V6.0.
+
+    Réplica del notebook ``Anticiclon.ipynb``: todas las métricas científicas
+    (núcleo, A_1020, I_vol, H_eff, centroide y presión Norpatagonia) se calculan
+    sobre el **campo crudo**. La convolución gaussiana normalizada se conserva
+    únicamente como capa visual cuando ``compute_display=True``.
+
+    ``ocean_mask`` debe ser la máscara oceánica sin tope oriental
+    (``east_cap=None``) para las métricas de masa. El centroide aplica además
+    ``lon <= -72.0`` de forma interna.
 
     Retorna un diccionario con fecha, núcleo continuo, centroide adaptativo,
-    masa/morfología, desacople, presión Norpatagonia y régimen sinóptico.
+    masa/morfología, desacople, presión Norpatagonia, régimen sinóptico,
+    versión de algoritmo y metadatos de la banda detectada.
     Retorna None si la grilla no contiene puntos oceánicos válidos.
     """
     lats = np.asarray(lats, dtype=float)
@@ -240,36 +417,27 @@ def compute_daily_aps_metrics(slp_2d: np.ndarray, lats: np.ndarray, lons: np.nda
     if cell_areas is None:
         cell_areas = compute_cell_areas_km2(lats, lons)
     if ocean_mask is None:
-        ocean_mask = generate_ocean_mask_10m(lats, lons, land_union)
+        ocean_mask = generate_ocean_mask_10m(lats, lons, land_union, east_cap=None)
 
-    if apply_smoothing:
-        smoothed = normalized_convolution_ocean(slp_2d, ocean_mask, sigma=sigma)
-    else:
-        smoothed = np.where(ocean_mask, slp_2d, np.nan)
+    metric_mask = np.asarray(ocean_mask, dtype=bool)
+    lon_grid, _ = np.meshgrid(lons, lats)
+    centroid_mask = metric_mask & (lon_grid <= CENTROID_EAST_LIMIT)
 
-    if np.all(np.isnan(smoothed)):
+    metric_field = np.where(metric_mask, slp_2d, np.nan)
+    if np.all(np.isnan(metric_field)):
         return None
 
-    # 1. Búsqueda discreta en mar abierto
-    max_idx = np.unravel_index(np.nanargmax(smoothed), smoothed.shape)
-    lat_disc = float(round(float(lats[max_idx[0]]), 4))
-    lon_disc = float(round(float(lons[max_idx[1]]), 4))
-    p_disc = float(round(float(smoothed[max_idx]), 2))
-
-    # 2. Ajuste parabólico 2D submalla (fit_quadratic_2d)
-    w = 2
-    r_min = max(0, max_idx[0] - w)
-    r_max = min(len(lats), max_idx[0] + w + 1)
-    c_min = max(0, max_idx[1] - w)
-    c_max = min(len(lons), max_idx[1] + w + 1)
-
-    lat_sub = lats[r_min:r_max]
-    lon_sub = lons[c_min:c_max]
-    slp_sub = smoothed[r_min:r_max, c_min:c_max]
-
-    lat_core, lon_core, p_max_fit = fit_quadratic_2d(
-        lat_sub, lon_sub, slp_sub, lat_disc, lon_disc, p_disc
+    # 1. Núcleo subtropical continuo (campo crudo, banda 21-40°S).
+    lat_core, lon_core, p_max_fit, core_meta = find_subtropical_center(
+        slp_2d, lats, lons, metric_mask
     )
+
+    if not np.isfinite(p_max_fit) or not np.isfinite(lat_core) or not np.isfinite(lon_core):
+        return None
+
+    lat_disc = float(core_meta["lat_disc"])
+    lon_disc = float(core_meta["lon_disc"])
+    p_disc = float(core_meta["p_disc"])
 
     # Salvaguarda física costera: si el vértice submalla cruza a tierra,
     # mantener el nodo marino discreto observado.
@@ -278,22 +446,31 @@ def compute_daily_aps_metrics(slp_2d: np.ndarray, lats: np.ndarray, lons: np.nda
         if shapely.contains_xy(land_union, [lon_core], [lat_core])[0]:
             lat_core, lon_core, p_max_fit = lat_disc, lon_disc, p_disc
 
-    # Salvaguarda de dominio: el núcleo no puede salir del recorte de seguimiento.
-    if not (TRACK_LAT_SOUTH <= lat_core <= TRACK_LAT_NORTH
-            and TRACK_LON_WEST <= lon_core <= TRACK_LON_EAST):
+    # Salvaguarda de dominio: el núcleo debe permanecer en la ventana subtropical.
+    if not (CORE_LAT_SOUTH <= lat_core <= CORE_LAT_NORTH
+            and CORE_LON_WEST <= lon_core <= CORE_LON_EAST):
         lat_core, lon_core, p_max_fit = lat_disc, lon_disc, p_disc
 
-    # 3. Morfología, masa y centroide adaptativo
+    # 2. Morfología, masa y centroide adaptativo sobre el campo crudo.
     a_1020, i_vol, h_eff, lat_cent, lon_cent = compute_morphology_and_mass_metrics(
-        smoothed, lats, lons, cell_areas, ocean_mask, p_max_fit,
+        slp_2d, lats, lons, cell_areas, metric_mask, p_max_fit,
         land_union=land_union, lat_core=lat_core, lon_core=lon_core,
+        centroid_mask=centroid_mask, metric_mask=metric_mask,
     )
 
-    # 4. Vector de desacople físico (D_nc, theta)
+    # 3. Vector de desacople físico (D_nc, theta)
     dist_km, theta = compute_decoupling_vector(lat_core, lon_core, lat_cent, lon_cent)
 
-    # 5. Caja Norpatagonia
-    p_pat = compute_patagonia_box_pressure(smoothed, lats, lons)
+    # 4. Caja Norpatagonia sobre el campo crudo (incluye tierra de la caja).
+    p_pat = compute_patagonia_box_pressure(slp_2d, lats, lons)
+
+    # 5. Capa visual opcional (no interviene en ninguna métrica científica).
+    display_field = None
+    if compute_display:
+        if apply_smoothing:
+            display_field = normalized_convolution_ocean(slp_2d, metric_mask, sigma=sigma)
+        else:
+            display_field = np.where(metric_mask, slp_2d, np.nan)
 
     return {
         "date": date,
@@ -309,6 +486,11 @@ def compute_daily_aps_metrics(slp_2d: np.ndarray, lats: np.ndarray, lons: np.nda
         "azimuth_deg": theta,
         "p_patagonia": p_pat,
         "regime": classify_regime(dist_km, theta),
+        "algorithm_version": ALGORITHM_VERSION,
+        "core_band": core_meta.get("candidate"),
+        "core_boundary": core_meta.get("boundary"),
+        "metric_field": metric_field,
+        "display_field": display_field,
     }
 
 

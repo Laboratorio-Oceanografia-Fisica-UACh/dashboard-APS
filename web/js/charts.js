@@ -1,11 +1,11 @@
 /**
  * charts.js
  * Visualización de series de tiempo científicas multimodelo y Diagrama de Fase 2D con Plotly.js
- * Implementa V5.3 (LOFA - UACh):
+ * Implementa V6.0 (LOFA - UACh):
  * - Diagrama de Fase Espacial 2D (Longitud vs. Latitud) con cuadrantes de régimen sinóptico.
  * - Series temporales del Par Dinámico (Núcleo submalla y Centroide adaptativo).
  * - Gráfico de Morfología y Contenido Energético (Área A1020 y Masa Integrada I_vol).
- * - Gráfico de Diagnóstico de Bloqueos (Desacople D_nc y Presión Caja Norpatagonia).
+ * - Gráfico de Desacople Geodésico (D_nc).
  * - Soporta Presets Climáticos Documentados y selección de rangos temporales.
  * Laboratorio de Oceanografía Física (LOFA) - UACh
  */
@@ -310,7 +310,7 @@ class DashboardCharts {
           font: { size: 10, color: 'rgba(96, 165, 250, 0.5)' }
         },
         {
-          x: -76, y: -14,
+          x: -76, y: -33,
           text: '<b>Cuña Costera (Chile Central)</b>',
           showarrow: false,
           font: { size: 10, color: 'rgba(251, 191, 36, 0.6)' }
@@ -551,7 +551,7 @@ class DashboardCharts {
   }
 
   /**
-   * 5. Serie Temporal: Desacople D_nc (km) y Presión en Caja Norpatagonia (hPa)
+   * 5. Serie Temporal: Desacople D_nc (km)
    */
   renderDecouplingChart() {
     const el = document.getElementById('decouplingChart');
@@ -561,7 +561,6 @@ class DashboardCharts {
     if (!era5 || !era5.dist_decoupling_km) return;
 
     const dData = this.filterDataByRange(era5.dates, era5.dist_decoupling_km);
-    const pPatData = this.filterDataByRange(era5.dates, era5.p_patagonia);
 
     const traces = [
       {
@@ -572,15 +571,6 @@ class DashboardCharts {
         line: { color: '#f43f5e', width: 2.0 },
         hovertemplate: '<b>%{x}</b><br>Desacople D_nc: %{y:.1f} km<extra></extra>',
         yaxis: 'y1'
-      },
-      {
-        x: pPatData.dates,
-        y: pPatData.values,
-        mode: 'lines',
-        name: 'Presión Norpatagonia (hPa)',
-        line: { color: '#c084fc', width: 1.8, dash: 'dot' },
-        hovertemplate: '<b>%{x}</b><br>Presión Norpatagonia: %{y:.2f} hPa<extra></extra>',
-        yaxis: 'y2'
       }
     ];
 
@@ -589,11 +579,10 @@ class DashboardCharts {
       paper_bgcolor: 'transparent',
       plot_bgcolor: 'rgba(11, 17, 32, 0.65)',
       font: { family: 'Outfit, sans-serif', color: '#cbd5e1' },
-      margin: { l: 55, r: 55, t: 25, b: 40 },
+      margin: { l: 55, r: 25, t: 25, b: 40 },
       xaxis: { color: '#94a3b8', gridcolor: 'rgba(255, 255, 255, 0.06)' },
       yaxis: { title: 'Desacople D_nc (km)', color: '#f43f5e', gridcolor: 'rgba(255, 255, 255, 0.06)' },
-      yaxis2: { title: 'Presión Norpatagonia (hPa)', color: '#c084fc', overlaying: 'y', side: 'right', gridcolor: 'transparent' },
-      legend: { orientation: 'h', x: 0.0, y: 1.15, font: { size: 10 } }
+      showlegend: false
     };
 
     Plotly.react('decouplingChart', traces, layout, { responsive: true, displayModeBar: false });

@@ -24,7 +24,7 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
 
   <!-- Estilos Principales -->
-  <link rel="stylesheet" href="styles/main.css?v=2.1">
+  <link rel="stylesheet" href="styles/main.css?v=2.2">
 
   <!-- Plotly.js (Gráficos científicos interactivos) -->
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
@@ -94,11 +94,25 @@
               <small>Formulación física, balance y ecuaciones</small>
             </div>
           </button>
+          <button class="nav-dropdown-item" id="openNotebookModalBtn" role="menuitem">
+            <span class="dropdown-item-icon">📓</span>
+            <div class="dropdown-item-content">
+              <strong>Metodología de Cálculo</strong>
+              <small>Cómo se calcula el par dinámico</small>
+            </div>
+          </button>
           <button class="nav-dropdown-item" id="openCitationModalBtn" role="menuitem">
             <span class="dropdown-item-icon">📖</span>
             <div class="dropdown-item-content">
               <strong>Cómo Citar</strong>
               <small>Formatos APA 7ª, BibTeX y CFF</small>
+            </div>
+          </button>
+          <button class="nav-dropdown-item" id="openCoverageModalBtn" role="menuitem">
+            <span class="dropdown-item-icon">🌐</span>
+            <div class="dropdown-item-content">
+              <strong>Cobertura y Pipeline</strong>
+              <small>Ventanas temporales, resolución y control de calidad</small>
             </div>
           </button>
           <div class="nav-dropdown-divider"></div>
@@ -133,14 +147,14 @@
     </div>
   </div>
 
-  <!-- Banner de Estado y 5 Recuadros de Indicadores Físicos (KPIs V5.3) -->
+  <!-- Banner de Estado y 4 Recuadros de Indicadores Físicos (KPIs V6.0) -->
   <section class="metrics-summary">
     <!-- KPI 1: Presión Central Submalla -->
     <div class="metric-card">
       <div class="metric-header">
-        <span class="metric-label">Presión Central (P<sub>max</sub>)</span>
+        <span class="metric-label">Presión Central (P<sub>max</sub>) · Núcleo subtropical 21–40°S</span>
         <button class="kpi-info-trigger" data-modal="modalPressure"
-          title="Ver cálculo de submalla 2D y condición de cima cerrada">ℹ️</button>
+          title="Dominio extendido 10–56°S / 130–70°W; el núcleo se detecta en la banda subtropical 21–40°S">ℹ️</button>
       </div>
       <div class="metric-value" id="kpiPressure">-- <small>hPa</small></div>
       <span class="metric-sub" id="kpiAnomaly">Anomalía WMO: -- hPa</span>
@@ -150,8 +164,13 @@
     <div class="metric-card">
       <div class="metric-header">
         <span class="metric-label">Par Dinámico (Núcleo / Centroide)</span>
-        <button class="kpi-info-trigger" data-modal="modalPosition"
-          title="Ver cinemática del núcleo submalla (+) y centroide de masa (◇)">ℹ️</button>
+        <div class="metric-header-actions">
+          <button class="kpi-info-trigger" data-modal="modalPosition"
+            title="Ver cinemática del núcleo submalla (+) y centroide de masa (◇)">ℹ️</button>
+          <button class="kpi-info-trigger kpi-method-trigger" data-modal="modalNotebook"
+            title="¿Cómo se calcula? Metodología de cálculo del APS"
+            aria-label="Metodología de cálculo del APS">ℹ️<span class="kpi-method-tag">método</span></button>
+        </div>
       </div>
       <div class="metric-value" id="kpiPosition" style="font-size: 1.05rem;">Núcleo: --°S, --°W</div>
       <span class="metric-sub" id="kpiCentroid">Centroide (◇): --°S, --°W</span>
@@ -179,21 +198,14 @@
       <span class="metric-sub" id="kpiDecouplingBadge"><span class="badge-regime-symmetric">Simétrico
           Concéntrico</span></span>
     </div>
-
-    <!-- KPI 5: Monitoreo Norpatagonia -->
-    <div class="metric-card">
-      <div class="metric-header">
-        <span class="metric-label">Caja Norpatagonia</span>
-        <button class="kpi-info-trigger" data-modal="modalPatagonia"
-          title="Ver monitoreo de bloqueos y cuñas en fiordos australes">ℹ️</button>
-      </div>
-      <div class="metric-value" id="kpiPatagonia">-- <small>hPa</small></div>
-      <span class="metric-sub" id="kpiPatagoniaSub">Sinóptica Normal</span>
-    </div>
   </section>
 
   <!-- Fila de Mapas Cartográficos Sinópticos -->
   <section class="maps-section">
+    <div id="dataCoverageNotice" class="data-coverage-notice" role="status" aria-live="polite" hidden>
+      <span class="notice-full"></span>
+      <span class="notice-short"></span>
+    </div>
     <div class="maps-grid">
       <!-- Mapa 1: Presión Superficial -->
       <div class="grid-card map-card">
@@ -204,6 +216,7 @@
               Centroide (◇)</p>
           </div>
           <div class="map-header-actions">
+            <span id="pressureStatusSeal" class="map-status-seal" data-kind="analysis" hidden>--</span>
             <button id="roiToggleBtn" class="map-fill-toggle" type="button" aria-pressed="false"
               title="Dibujar un área de monitoreo sobre el mapa">▣ Área</button>
             <button id="pressureFillToggle" class="map-fill-toggle" type="button" aria-pressed="true"
@@ -224,6 +237,7 @@
               | Azul: relajación)</p>
           </div>
           <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <span id="anomalyStatusSeal" class="map-status-seal" data-kind="analysis" hidden>--</span>
             <span id="anomalyCoreBadge" class="badge" hidden
               style="background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); font-size: 0.75rem;">ΔP
               núcleo: -- hPa</span>
@@ -260,6 +274,11 @@
           </div>
           <input type="range" id="timelineSlider" min="0" max="100" value="100" class="time-range-slider"
             aria-label="Línea de tiempo sinóptica">
+          <div class="timeline-presets" role="group" aria-label="Accesos rápidos de periodo">
+            <button type="button" class="btn-preset" data-preset="prev-month-end" disabled>Fin de mes pasado</button>
+            <button type="button" class="btn-preset" data-preset="same-month-last-year" disabled>Mismo mes, año anterior</button>
+            <button type="button" class="btn-preset" data-preset="forecast" disabled>Pronóstico</button>
+          </div>
         </div>
 
         <!-- Selector Directo de Fecha -->
@@ -322,7 +341,7 @@
     </div>
   </section>
 
-  <!-- Fila de Diagnóstico Espacial y Series Temporales Científicas (Plotly.js V5.3) -->
+  <!-- Fila de Diagnóstico Espacial y Series Temporales Científicas (Plotly.js V6.0) -->
   <section class="charts-section">
     <!-- Fila 1: Diagrama de Fase Espacial 2D (Centroide y Núcleo en λ vs φ) -->
     <div class="grid-card chart-card" style="margin-bottom: 1.25rem;">
@@ -410,12 +429,12 @@
         </div>
       </div>
 
-      <!-- Gráfico 5: Diagnóstico de Desacople y Bloqueos -->
+      <!-- Gráfico 5: Diagnóstico de Desacople -->
       <div class="grid-card chart-card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Desacople Morfológico (D<sub>nc</sub>) y Presión Norpatagonia</h2>
-            <p class="card-desc">Distancia ortodrómica núcleo–centroide (km) y barometría en canales australes</p>
+            <h2 class="card-title">Desacople Morfológico (D<sub>nc</sub>)</h2>
+            <p class="card-desc">Distancia ortodrómica núcleo–centroide (km) del par dinámico</p>
           </div>
         </div>
         <div class="card-body chart-body-fixed">
@@ -463,72 +482,129 @@
        MODALES CIENTÍFICOS DESACOPLADOS (INDIVIDUALES)
        ========================================================================= -->
 
-  <!-- Modal 1: Presión Máxima Central (PSA) -->
+  <!-- Modal 1: Presión Central Submalla y Anomalía WMO -->
   <div id="modalPressureOverlay" class="science-modal-overlay">
     <div class="science-modal-container">
       <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>⚡</span> Presión Máxima Central (PSA) y Viento Geostrófico</h2>
+        <h2 class="science-modal-title"><span>⚡</span> Presión Central P<sub>max</sub> (PSA) y Ajuste Submalla</h2>
         <button class="modal-close-btn" data-close="modalPressureOverlay" aria-label="Cerrar modal">✕</button>
       </div>
       <div class="science-modal-body">
-        <p>La <strong>Presión Superficial Atmosférica máxima (PSA)</strong> en hectopascales (hPa) es el índice de
-          primer orden del vigor del Anticiclón del Pacífico Sur. El gradiente horizontal de presión entre el núcleo
-          oceánico de alta presión y la costa sudamericana impulsa el viento geostrófico paralelo al borde costero:</p>
+        <p>La <strong>presión central</strong> \(P_{\max}\) (también llamada PSA) es el valor máximo del campo de
+          presión a nivel del mar en el núcleo subtropical. No se toma el nodo discreto de mayor valor de la grilla de
+          \(0.25^\circ\): se ajusta una parábola 2D en una ventana \(5\times5\) y se resuelve \(\nabla P = \mathbf{0}\).</p>
 
-        <div class="formula-box">
-          u_g = -(1 / (ρ_a · f)) · (∂P / ∂y)<br>
-          v_g = +(1 / (ρ_a · f)) · (∂P / ∂x)
+        <div class="math-box">
+          <div class="math-formula">
+            $$P(x,y) = a x^2 + b y^2 + c x y + d x + e y + f$$
+          </div>
+          <div class="math-formula" style="margin-top: 0.5rem;">
+            $$\nabla P(x,y) = \begin{pmatrix}2a x + c y + d \\ 2b y + c x + e\end{pmatrix} = \begin{pmatrix}0\\0\end{pmatrix}$$
+          </div>
+          <p class="math-explanation">
+            El vértice \((x^*,y^*)\) se acepta solo si \(a &lt; 0\), \(b &lt; 0\),
+            \(\det(H)=4ab-c^2&gt;10^{-4}\), \(|x^*|\le 0.35^\circ\), \(|y^*|\le 0.35^\circ\) y
+            \(|P(x^*,y^*)-P_{\text{discreto}}| &lt; 3.0\text{ hPa}\). Si no se cumple, se conserva el nodo marino
+            discreto. Esto evita los saltos artificiales de cientos de kilómetros entre días consecutivos.
+          </p>
         </div>
 
-        <p>Donde <strong>ρ_a</strong> es la densidad atmosférica (~1.225 kg/m³) y <strong>f = 2Ω sin(φ)</strong> es el
-          parámetro de Coriolis (negativo en el Hemisferio Sur).</p>
-
+        <h3 style="color: var(--color-accent); font-size: 1rem; margin-top: 1rem;">Anomalía WMO de la tarjeta</h3>
+        <p>La <strong>Anomalía WMO</strong> compara la \(P_{\max}\) del día con la normal 1994–2023 para el mismo día
+          del año:</p>
         <div class="formula-box">
-          Esfuerzo del Viento: τ = ρ_a · C_d · |u| · u<br>
-          Transporte de Ekman mar adentro: M_Ex = τ_y / (ρ_w · f)
+          \(\Delta P_{\text{WMO}}(t) = P_{\max}(t) - P_{\max}^{\text{clim}}(\text{DOY})\)
         </div>
+        <p>La normal diaria \(P_{\max}^{\text{clim}}(\text{DOY})\) se obtiene por interpolación cúbica periódica de
+          las 12 medias mensuales de <code>climatology_monthly</code> (método <code>field_monthly</code>,
+          1994–2023). No es una anomalía espacial: para eso está el mapa de anomalías.</p>
+        <button type="button" id="openAnomalyFromPressureBtn" class="btn btn-secondary"
+          style="margin-top: 0.5rem; font-size: 0.82rem; padding: 0.35rem 0.75rem;">🗺️ Ver explicación del mapa de anomalías</button>
 
-        <p>El esfuerzo cortante que ejerce este viento sobre la superficie del mar genera un transporte neto de agua
-          hacia el oeste mar adentro (transporte de Ekman). Por conservación de masa, este flujo divergente en la costa
-          chilena y peruana es compensado por el ascenso vertical forzado de aguas profundas frías y ricas en nutrientes
-          (<strong>surgencia costera o upwelling de la Corriente de Humboldt</strong>), sustentando una de las mayores
-          pesquerías y biomasas marinas del planeta.</p>
+        <h3 style="color: var(--color-accent); font-size: 1rem; margin-top: 1rem;">Contexto geostrófico</h3>
+        <p>En el Hemisferio Sur \(f=2\Omega\sin\varphi &lt; 0\). En balance geostrófico, el gradiente horizontal de
+          presión y la fuerza de Coriolis se equilibran; alrededor del núcleo anticiclónico la circulación es
+          <strong>levógira (antihoraria)</strong>. El gradiente \(\nabla_H P\) apunta hacia el núcleo y se anula en el
+          vértice. En el flanco oriental, el gradiente zonal entre el alta oceánica y la baja térmica continental
+          favorece una componente meridional (viento del sur) paralela a la costa de Chile y Perú; en el flanco
+          ecuatorial dominan los alisios del este. En superficie, la fricción de la capa límite y la baja térmica
+          continental introducen convergencia y una componente ageostrófica.</p>
+
+        <div style="background: rgba(245, 158, 11, 0.08); border-left: 4px solid #f59e0b; padding: 0.75rem 1rem; border-radius: 4px; margin-top: 1.25rem;">
+          <p style="margin: 0; color: #e2e8f0; font-size: 0.9rem;">
+            <strong>Alcance del Observatorio.</strong> Este indicador caracteriza el forzante atmosférico del APS
+            (\(P_{\max}\), morfología, masa y desacople). El observatorio <strong>no calcula</strong> el Índice de
+            Surgencia de Bakun ni el transporte de Ekman. Versiones iniciales intentaron estimar esos términos, pero
+            se retiraron por exceder el objetivo de monitoreo estructural del APS y requerir viento superficial,
+            batimetría, estratificación y densidad in situ. Ver
+            <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md"
+              target="_blank" rel="noopener" style="color: var(--color-accent);">docs/METODOLOGIA.md §5</a>.
+          </p>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal 2: Posición del Centro y Migración Estacional -->
+  <!-- Modal 2: Par Dinámico, Hadley y Migración Estacional -->
   <div id="modalPositionOverlay" class="science-modal-overlay">
     <div class="science-modal-container">
       <div class="science-modal-header">
-        <h2 class="science-modal-title"><span>🧭</span> Posición del Centro Bárico y Celda de Hadley</h2>
+        <h2 class="science-modal-title"><span>🧭</span> Par Dinámico: Núcleo (+), Centroide (◇) y Celda de Hadley</h2>
         <button class="modal-close-btn" data-close="modalPositionOverlay" aria-label="Cerrar modal">✕</button>
       </div>
       <div class="science-modal-body">
-        <p>El núcleo del APS representa la rama descendente de la <strong>Celda de Hadley</strong> sobre el Pacífico
-          Suroriental. Su dinámica espacial está regida por dos ciclos temporales fundamentales:</p>
+        <p>El <strong>Par Dinámico</strong> describe el APS con dos marcadores complementarios:</p>
+        <ul>
+          <li><strong>Núcleo continuo (+):</strong> vértice de máxima presión \(P_{\max}\), resuelto por ajuste
+            parabólico submalla y acotado a la banda subtropical <strong>21°S–40°S / 118°W–74°W</strong>, con límite
+            costero en 73°W.</li>
+          <li><strong>Centroide barométrico (◇):</strong> centro de masa de la sobrepresión oceánica sobre
+            \(P_{\text{ref}}\), calculado sobre el campo crudo con \(\lambda \le -72^\circ\text{W}\).
+            \(P_{\text{ref}}=1020\text{ hPa}\) si \(P_{\max}\ge 1020\text{ hPa}\); en caso contrario
+            \(P_{\text{ref}}=P_{\max}-4\text{ hPa}\).</li>
+        </ul>
+        <p>El núcleo representa la subsidencia máxima; el centroide representa el cuerpo deformable. Su separación
+          \(D_{nc}\) y el rumbo \(\theta\) se explican en el KPI de desacople.</p>
+
+        <p style="color: #94a3b8; font-size: 0.88rem;">
+          <strong>Ventana de detección:</strong> 21°S–40°S / 118°W–74°W (límite costero en 73°W) sobre el dominio
+          extendido 10°S–56°S / 130°W–70°W. El dominio de publicación llega a -70°W; la máscara visual efectiva
+          termina en -70.5°W.
+        </p>
 
         <div class="skill-cards-grid" style="margin: 1rem 0;">
           <div class="skill-card">
             <h4>☀️ Verano Austral (DJF)</h4>
-            <p>El centro migra hacia el sur (<strong>35°S a 40°S</strong>) y se intensifica (> 1026 hPa). El gradiente
-              costero se extiende hacia la Región de Los Ríos y Los Lagos, bloqueando los sistemas frontales fríos y
-              manteniendo tiempo seco en Chile central.</p>
+            <p>El núcleo migra hacia el sur: media DJF <strong><span data-clim="lat-core-djf">N/D</span>°S</strong>,
+              con el extremo austral mensual en <strong><span data-clim="lat-core-south">N/D</span>°S</strong> durante
+              <strong><span data-clim="lat-core-south-month">N/D</span></strong>. La media de las normales mensuales
+              de \(P_{\max}\) en DJF es <strong><span data-clim="pmax-djf">N/D</span> hPa</strong>; el máximo
+              climatológico anual ocurre en <strong><span data-clim="pmax-max-month">N/D</span></strong>
+              (<span data-clim="pmax-max">N/D</span> hPa).</p>
           </div>
           <div class="skill-card">
             <h4>❄️ Invierno Austral (JJA)</h4>
-            <p>El centro se relaja y retrocede hacia el norte (<strong>25°S a 30°S</strong>). Esto abre la ruta
-              sinóptica de los vientos del oeste (westerlies), permitiendo el ingreso recurrente de sistemas frontales
-              lluviosos a la zona centro-sur de Chile.</p>
+            <p>El núcleo se retrae al norte: media JJA <strong><span data-clim="lat-core-jja">N/D</span>°S</strong>.
+              La media de las normales de \(P_{\max}\) en JJA es <strong><span data-clim="pmax-jja">N/D</span>
+              hPa</strong>. La contracción estacional se aprecia mejor en \(A_{1020}\) e \(I_{\text{vol}}\): media DJF
+              <strong><span data-clim="area-djf">N/D</span>×10⁶ km²</strong> frente a JJA
+              <strong><span data-clim="area-jja">N/D</span>×10⁶ km²</strong>.</p>
           </div>
         </div>
 
         <h3 style="color: var(--color-accent); font-size: 1rem; margin-top: 1rem;">Ondas de Rossby y Bloqueos
           Patagónicos</h3>
-        <p>Durante fases extremas del Modo Anular del Sur (SAM) o eventos de bloqueo atmosférico, el núcleo del
-          anticiclón puede migrar hacia <strong>Chiloé (42°S)</strong>, el <strong>Golfo de Penas (47°S)</strong> o
-          desprender altas de bloqueo migratorias (<em>cut-off highs</em>) hacia el Pasaje de Drake (56°S), alterando
-          drásticamente el régimen de corrientes y calor en los fiordos patagónicos.</p>
+        <p>Durante fases extremas del Modo Anular del Sur (SAM) o eventos de bloqueo, el campo 2D puede mostrar altas
+          migratorias hacia <strong>Chiloé (42°S)</strong>, el <strong>Golfo de Penas (47°S)</strong> o el
+          <strong>Pasaje de Drake (56°S)</strong>. <strong>El KPI del núcleo está acotado a 40°S</strong>: esas
+          incursiones se diagnostican con el campo espacial y la caja Norpatagonia (41°S–45°S / 78°W–72°W), no con la
+          coordenada del núcleo.</p>
+
+        <div style="margin-top: 1.25rem; text-align: center;">
+          <button class="btn btn-secondary" id="openNotebookFromPositionBtn" type="button">
+            📓 ¿Cómo se calcula? Metodología de cálculo del APS
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -541,31 +617,36 @@
         <button class="modal-close-btn" data-close="modalAnomalyOverlay" aria-label="Cerrar modal">✕</button>
       </div>
       <div class="science-modal-body">
-        <p>El mapa de anomalías muestra una <strong>anomalía estrictamente espacial</strong>: la diferencia entre la
-          presión de cada celda oceánica y la media de todas las celdas oceánicas del dominio para esa misma fecha. Se
-          calcula directamente sobre la rejilla real publicada (ERA5 o GFS), sin valores sintéticos ni interpolaciones
-          de relleno:
-        </p>
+        <p>El mapa muestra una <strong>anomalía estrictamente espacial</strong>: la diferencia entre la presión de cada
+          celda oceánica y la media aritmética simple de todas las celdas oceánicas del dominio para ese mismo paso
+          temporal. Se calcula sobre la rejilla real publicada (ERA5 o GFS), sin valores sintéticos:</p>
 
         <div class="formula-box">
-          ΔP(x,t) = P(x,t) − ⟨P<sub>océano</sub>(t)⟩
+          ΔP(x,t) = P(x,t) − ⟨P<sub>océano</sub>(t)⟩<sub>aritmética</sub>
         </div>
 
-        <p>Por lo tanto, esta capa diagnostica <strong>dónde</strong> la presión se aparta de la estructura media del
-          día (dorsal anticiclónica, vaguadas subpolares, gradientes costeros). <strong>No es una anomalía
-            climatológica:</strong> el KPI “Anomalía WMO” de la cabecera sí es temporal y compara la presión máxima del
-          núcleo contra la normal mensual 1994–2023.</p>
+        <p>Los valores de la rejilla no se interpolan numéricamente; el ráster sí aplica un remuestreo bilineal solo
+          para dibujar. La media es aritmética simple, no cos-ponderada; el ROI usa una media ponderada por
+          \(\cos\varphi\).</p>
+
+        <p>Esta capa diagnostica <strong>dónde</strong> la presión se aparta de la estructura media del día (dorsal
+          anticiclónica, vaguadas subpolares, gradientes costeros). <strong>No es una anomalía climatológica:</strong>
+          el KPI “Anomalía WMO” de la cabecera compara \(P_{\max}\) con la normal diaria interpolada de las 12 medias
+          mensuales 1994–2023.</p>
 
         <h3 style="color: var(--color-accent); font-size: 1rem; margin: 1rem 0 0.5rem;">Interpretación Oceanográfica y
-          Sinóptica:</h3>
+          Sinóptica</h3>
         <ul>
-          <li><strong style="color: #f59e0b;">Anomalías positivas (> +2.0 hPa):</strong> sobrepresión relativa al
-            entorno; identifican la dorsal anticiclónica, cuñas costeras y episodios de bloqueo asociados a condiciones
-            de megasequía en Chile central, reducción de la velocidad de la corriente de Humboldt y ocurrencia de
-            <strong>Olas de Calor Marinas (Marine Heatwaves)</strong> en los mares interiores de Chiloé y Patagonia.</li>
-          <li><strong style="color: #00d2ff;">Anomalías negativas (< -2.0 hPa):</strong> déficit relativo de presión;
-            señalan vaguadas y pasos de trenes de bajas presiones subantárticas, frecuentes durante las fases cálidas
-            de <strong>El Niño (ENOS)</strong>.</li>
+          <li><strong style="color: #f59e0b;">Anomalías positivas (&gt; +2.0 hPa):</strong> sobrepresión relativa al
+            entorno; suelen coincidir con la dorsal anticiclónica, cuñas costeras o configuraciones de bloqueo. En la
+            literatura, la persistencia de estas configuraciones se asocia a condiciones de sequía en Chile central,
+            debilitamiento del viento costero y de la surgencia, y condiciones favorables para olas de calor marinas.
+            El observatorio no calcula SST, surgencia ni transporte de Ekman; estas son interpretaciones externas, no
+            productos del dashboard. Una anomalía positiva indica posición relativa de la dorsal, no necesariamente un
+            bloqueo persistente.</li>
+          <li><strong style="color: #00d2ff;">Anomalías negativas (&lt; -2.0 hPa):</strong> déficit relativo de
+            presión; señalan vaguadas y pasos de bajas presiones subantárticas, que en la literatura se asocian con
+            fases cálidas de El Niño (ENOS).</li>
           <li><strong style="color: #e5e7eb;">Isolínea 0 hPa:</strong> frontera entre déficit y sobrepresión relativa.
             La escala de color es fija, simétrica (±16 hPa) y discreta en bandas de 4 hPa, de modo que cada tono
             representa una clase cerrada y los colores son comparables entre fechas distintas; los valores extremos
@@ -583,31 +664,38 @@
         <button class="modal-close-btn" data-close="modalCoverageOverlay" aria-label="Cerrar modal">✕</button>
       </div>
       <div class="science-modal-body">
-        <p>El observatorio del APS funciona con un pipeline computacional automatizado desarrollado por el
-          <strong>Laboratorio de Oceanografía Física (LOFA - UACh)</strong> con las siguientes especificaciones:
-        </p>
+        <p>El observatorio del APS funciona con un pipeline incremental en Python desarrollado por el
+          <strong>Laboratorio de Oceanografía Física (LOFA - UACh)</strong>.</p>
 
         <div class="skill-cards-grid" style="margin: 1rem 0;">
           <div class="skill-card">
             <h4>📡 Reanálisis ERA5 (Copernicus ECMWF)</h4>
-            <p>Resolución espacial: 0.25° × 0.25° (~31 km). Serie horaria promediada diariamente a nivel del mar (MSLP).
-            </p>
+            <p>MSLP cada 0.25° (~27,8 km en latitud; la malla espectral nativa T639 se cita como ~31 km). Serie horaria
+              promediada diariamente. Archivo ERA5 desde 1940; ventana web publicada 1993–2026.</p>
           </div>
           <div class="skill-card">
             <h4>🛰️ Pronóstico Operativo GFS (NOAA NOMADS)</h4>
-            <p>Resolución espacial: 0.25° cada 24 horas hasta 168 horas (7 días de horizonte predictivo sinóptico).</p>
+            <p>0.25°, pasos de 24 h desde +0 hasta +168 h (7 días de horizonte sinóptico).</p>
           </div>
           <div class="skill-card">
             <h4>🗺️ Dominio Oceánico Extendido</h4>
-            <p>Ventana geográfica: 10°S a 56°S y 130°W a 70°W (límite efectivo: máscara oceánica en 70.5°W). Búsqueda
-              del núcleo oceánico marino con exclusión
-              estricta de la Cordillera de los Andes.</p>
+            <p>10°S a 56°S y 130°W a 70°W. La capa visual aplica una máscara oceánica con tope efectivo en 70.5°W; el
+              núcleo se busca en 21°S–40°S / 118°W–74°W con límite costero en 73°W.</p>
           </div>
           <div class="skill-card">
             <h4>🔄 Control de Calidad y Caché</h4>
-            <p>Pipeline incremental programado en Python (xarray, dask, netcdf4) con validación de metadatos WGS84.</p>
+            <p>Pipeline incremental en Python (xarray, netcdf4, scipy, pandas, shapely) sobre una grilla regular
+              lat-lon en grados decimales (WGS84 declarado en metadatos). La versión
+              <code>v6.0_notebook_band</code> se sella en el caché ERA5, el historial GFS y el payload; un caché sin
+              la versión vigente se invalida.</p>
           </div>
         </div>
+
+        <p style="color:#94a3b8; font-size:0.82rem; margin-top:0.75rem;">
+          Normal climática de referencia: WMO 1994–2023 (<code>field_monthly</code>). No se usa <code>dask</code> en el
+          pipeline actual. Publicación: GitHub Actions (<code>update_gfs.yml</code>, diario 06:15 UTC;
+          <code>update_era5.yml</code>, día 8 a las 12:00 UTC).
+        </p>
       </div>
     </div>
   </div>
@@ -630,6 +718,9 @@
               style="color: var(--color-accent); font-weight: 600; text-decoration: underline;">docs/METODOLOGIA.md</a>
             para el Observatorio del Anticiclón del Pacífico Sur.
           </p>
+          <p style="margin: 0.45rem 0 0; color: #94a3b8; font-size: 0.78rem; letter-spacing: 0.04em;">
+            Versión metodológica: <strong style="color: var(--color-accent);">V6.0 (v6.0_notebook_band)</strong>
+          </p>
         </div>
 
         <h3>1. Fundamentos Geofísicos y Dinámica del APS</h3>
@@ -649,45 +740,69 @@
           </div>
           <p class="math-explanation">
             Donde \(\rho_a \approx 1.225\text{ kg/m}^3\) y \(f = 2\Omega\sin\phi &lt; 0\) es el parámetro de Coriolis
-            (\(\Omega = 7.2921 \times 10^{-5}\text{ rad/s}\)). Al ser \(f &lt; 0\), la circulación alrededor del núcleo
-            central anticiclónico (\(\nabla P &lt; 0\)) es estrictamente <strong>levógira (en sentido
-              antihorario)</strong>.
+            (\(\Omega = 7.2921 \times 10^{-5}\text{ rad/s}\)). En el Hemisferio Sur, el gradiente horizontal de presión
+            \(\nabla_H P\) apunta hacia el núcleo y se anula en el vértice (\(\nabla_H P = \mathbf{0}\),
+            \(\nabla^2 P &lt; 0\)). En balance geostrófico, la circulación alrededor del anticiclón es
+            <strong>levógira (antihoraria)</strong>. En la capa límite, la fricción y la baja térmica continental
+            introducen convergencia y una componente ageostrófica; por eso el viento superficial no es estrictamente
+            geostrófico.
           </p>
         </div>
 
-        <h3>3. Dominio Espacial y Máscara Oceánica Continua</h3>
-        <p>Para evitar que altas térmicas continentales patagónicas o la Cordillera de los Andes contaminen la detección
-          del centro, el rastreo se restringe al dominio oceánico:</p>
+        <h3>3. Dominios Separados: Visualización vs. Núcleo Subtropical</h3>
+        <p>El observatorio mantiene dos dominios con responsabilidades distintas. El
+          <strong>dominio de visualización</strong> gobierna descargas, rejillas 2D, mapas, ROI y las
+          métricas de masa; la <strong>ventana del núcleo</strong> evita que altas migratorias
+          subpolares o la orografía andina capturen el centro subtropical:</p>
         <div class="math-box">
           <div class="math-formula">
-            $$\Omega_{\text{track}} = \{ (\phi, \lambda) \mid -56.0^\circ \le \phi \le -10.0^\circ, \ -130.0^\circ \le
+            $$\Omega_{\text{display}} = \{ (\phi, \lambda) \mid -56.0^\circ \le \phi \le -10.0^\circ, \ -130.0^\circ \le
             \lambda \le -70.0^\circ \}$$
           </div>
           <div class="math-formula" style="margin-top: 0.4rem;">
-            $$\lambda < \lambda_{\text{costa}}(\phi)=\text{Interp}\left(\phi, \vec{\phi}_{\text{ref}},
-              \vec{\lambda}_{\text{ref}}\right)$$ </div>
-              <p class="math-explanation">
-                Se excluye todo punto continental mediante una frontera costera vectorial interpolada, garantizando
-                <strong>100.00% de centros estrictamente oceánicos</strong>.
-              </p>
+            $$\Omega_{\text{core}} = \{ (\phi, \lambda) \mid -40.0^\circ \le \phi \le -21.0^\circ, \ -118.0^\circ \le
+            \lambda \le -74.0^\circ, \ \lambda \le -73.0^\circ \}$$
           </div>
+          <p class="math-explanation">
+            Los <strong>mapas y el ROI</strong> usan la capa visual suavizada (\(\sigma=1.0\)) con la máscara Natural
+            Earth 10m y el tope oriental efectivo de <strong>-70.5°W</strong> para suprimir el efecto muro andino. Las
+            <strong>métricas científicas</strong> \(A_{1020}\), \(I_{\text{vol}}\) y \(H_{\text{eff}}\) se calculan
+            sobre el campo crudo con <code>east_cap=None</code>; el núcleo se busca en \(\Omega_{\text{core}}\) con
+            \(\lambda \le -73.0^\circ\) y el centroide añade \(\lambda \le -72.0^\circ\). El ROI es un producto
+            visual/exploratorio: usa la rejilla publicada y, para su anomalía WMO, el mes calendario, no la
+            interpolación DOY. La serie publicada (ventana activa 1993–2026) no contiene centros sobre tierra; la
+            salvaguarda se verifica en <code>tests/test_aps_physics.py</code>.
+          </p>
+        </div>
 
-          <h3>4. Algoritmo de Detección del Centro y Climatología Diaria (DOY)</h3>
-          <p>A partir del promedio temporal diario de MSLP de ERA5 filtrado con suavizado espacial gaussiano (\(\sigma =
-            1.0\)):</p>
-          <div class="math-box">
-            <div class="math-formula">
-              $$\text{PSA}(t) = \max_{(\phi, \lambda) \in \Omega_{\text{mar}}} \left\{ \text{MSLP}(\phi, \lambda, t)
-              \right\}, \quad (\phi_{\text{APS}}, \lambda_{\text{APS}})(t) = \arg\max_{(\phi, \lambda) \in
-              \Omega_{\text{mar}}} \left\{ \text{MSLP}(\phi, \lambda, t) \right\}$$
-            </div>
-            <p class="math-explanation">
-              La anomalía \(\Delta P(t) = \text{PSA}(t) - \overline{\text{PSA}}_{\text{clim}}(\text{DOY}(t))\) se
-              calcula día a día respecto a la media climatológica multidecadal del Día del Año (\(\text{DOY} \in [1,
-              366]\)), capturando fielmente eventos de bloqueo (\(\Delta P &gt; +3\text{ hPa}\)) o relajación
-              barométrica.
-            </p>
+        <h3>4. Detección del Núcleo sobre el Campo Crudo</h3>
+        <p>Todas las métricas científicas se calculan sobre el <strong>campo MSLP crudo</strong>, réplica del
+          algoritmo institucional. La convolución gaussiana normalizada (\(\sigma = 1.0\)) se conserva únicamente
+          como capa visual de los mapas y no interviene en el núcleo, la masa ni el centroide:</p>
+        <div class="math-box">
+          <div class="math-formula">
+            $$\text{candidato} = \arg\max_{(\phi, \lambda) \in \Omega_{\text{core}}}
+            \left\{ \text{MSLP}_{\text{crudo}} \right\}, \quad \text{filtro local } 7\times7$$
           </div>
+          <p class="math-explanation">
+            Se anulan dos celdas de borde, se rellenan las celdas de tierra de la ventana \(5\times5\) con
+            \(P_{\max}^{\text{local}} - 5.0\text{ hPa}\) y se ajusta el vértice continuo con al menos 6
+            puntos válidos. Si no hay candidatos en la banda se usa el respaldo
+            \([-38^\circ, -22^\circ]\times[-115^\circ, -75^\circ]\), siempre documentado como
+            <em>fallback</em>. La climatología OMM 1994–2023 del dashboard promedia primero los
+            <strong>campos medios mensuales crudos</strong> de cada año y calcula las métricas sobre cada campo medio
+            mensual (<em>field-first</em>); la serie diaria del gráfico es una interpolación cúbica periódica de esas
+            12 medias mensuales. El ciclo de 5 paneles del cuaderno de investigación usa la media de las métricas mensuales
+            (<em>metric-first</em>), por lo que ambos productos no son numéricamente idénticos. El dominio del
+            dashboard \([-56,-10]\times[-130,-70]\) también es mayor que el del cuaderno de investigación
+            \([-48,-18]\times[-120,-70]\), lo que afecta \(A_{1020}\), \(I_{\text{vol}}\) y el centroide.
+          </p>
+        </div>
+
+        <p style="margin-top: 0.75rem; color: #cbd5e1;">
+          El pronóstico GFS (+0 a +168 h) se evalúa contra la climatología ERA5 1994–2023; no se aplica corrección de
+          sesgo entre modelos. Sus anomalías son relativas a esa normal.
+        </p>
 
           <h3>5. Par Dinámico, Morfología y Masa Barométrica (Metodología Dr. José Garcés Vargas)</h3>
           <p>Para erradicar la discretización espacial de 0.25° y el error de saltos espurios, el APS se define mediante
@@ -695,7 +810,7 @@
           <div class="math-box">
             <div class="math-formula">
               $$\nabla P(x, y) = \begin{pmatrix} 2a x + c y + d \\ 2b y + c x + e \end{pmatrix} = \begin{pmatrix} 0 \\ 0
-              \end{pmatrix}, \quad \det(H) = 4ab - c^2 > 0$$
+              \end{pmatrix}, \quad \det(H) = 4ab - c^2 > 10^{-4}$$
             </div>
             <div class="math-formula" style="margin-top: 0.5rem; color: #fbbf24;">
               $$A_{1020} = \frac{1}{10^6} \sum_{\text{mar}, P \ge 1020} dA(\phi) \quad [10^6\text{ km}^2], \quad
@@ -703,15 +818,22 @@
             </div>
             <p class="math-explanation">
               El <strong>Núcleo Continuo (+)</strong> resuelve el vértice submalla (\(P_{\max}\)) validando curvatura
-              negativa en el Hessiano. El <strong>Centroide Adaptativo (◇)</strong> computa el baricentro con umbral
-              flotante (\(P_{\text{ref}} = P_{\max} - 4.0\text{ hPa}\) en mayo), resolviendo la desaparición estacional
-              de la isóbara de 1020 hPa. La distancia de desacople \(D_{nc}\) y el acimut náutico \(\theta\)
-              diagnostican cuñas costeras y bloqueos hacia la Patagonia.
+              negativa en el Hessiano. \(A_{1020}\) e \(I_{\text{vol}}\) usan el umbral fijo de
+              \(1020\text{ hPa}\) sobre el campo crudo, sin tope -70.5°W. El
+              <strong>Centroide Adaptativo (◇)</strong> computa el baricentro marino con
+              \(\lambda \le -72.0^\circ\) y umbral flotante (\(P_{\text{ref}} = P_{\max} - 4.0\text{ hPa}\)
+              cuando \(P_{\max} < 1020\text{ hPa}\)), resolviendo la desaparición estacional de la isóbara.
+              La distancia de desacople \(D_{nc}\) y el acimut náutico \(\theta\) diagnostican cuatro regímenes:
+              simétrico concéntrico (\(D_{nc} &lt; 300\text{ km}\)), cuña costera
+              (\(D_{nc} \ge 300\text{ km}\), \(30^\circ \le \theta &lt; 120^\circ\)), bloqueo patagónico
+              (\(D_{nc} \ge 300\text{ km}\), \(120^\circ \le \theta &lt; 210^\circ\)) y elongación oceánica
+              (\(D_{nc} \ge 300\text{ km}\), \(\theta &lt; 30^\circ\) o \(\theta \ge 210^\circ\)).
             </p>
           </div>
 
-          <h3>6. Métricas de Validación Estadística (Normas OMM / S-RIP)</h3>
-          <p>Siguiendo las directrices del <em>SPARC Reanalysis Intercomparison Project (S-RIP)</em>, cada modelo \(M\)
+          <h3>6. Métricas de Validación Estadística</h3>
+          <p>Se emplean métricas estándar de verificación (RMSE, BIAS, correlación de Pearson y Willmott), habituales
+            en intercomparación de reanálisis (p. ej., SPARC S-RIP) y en verificación de pronóstico. Cada modelo \(M\)
             se evalúa frente a la referencia \(O\) indicada en cada fila (Normal OMM 1994–2023 o ERA5 verificante):</p>
           <div class="math-box">
             <div class="math-formula">
@@ -721,7 +843,7 @@
             </div>
             <p class="math-explanation">
               La distancia ortodrómica media entre centros se computa mediante el Gran Círculo esférico de Haversine
-              (\(R = 6371.0\text{ km}\)).
+              (\(R = 6371.0088\text{ km}\)).
             </p>
           </div>
 
@@ -753,7 +875,7 @@
             <p id="apaCitationText" class="citation-text">
               Laboratorio de Oceanografía Física (LOFA). (2026). <em>Dashboard Científico del Anticiclón del Pacífico
                 Sur
-                (Versión 3.0)</em> [Software y datos en acceso abierto]. Universidad Austral de Chile.
+                (Versión 6.0)</em> [Software y datos en acceso abierto]. Universidad Austral de Chile.
               https://laboratorio-oceanografia-fisica-uach.github.io/dashboard-APS/
             </p>
             <button id="copyApaBtn" class="btn btn-secondary btn-copy" title="Copiar cita APA al portapapeles">📋 Copiar
@@ -768,7 +890,7 @@
   year      = {2026},
   publisher = {Universidad Austral de Chile},
   url       = {https://laboratorio-oceanografia-fisica-uach.github.io/dashboard-APS/},
-  version   = {3.0},
+  version   = {6.0},
   note      = {Acceso abierto, software libre GNU AGPLv3}
 }</code></pre>
             <button id="copyBibtexBtn" class="btn btn-secondary btn-copy" title="Copiar BibTeX al portapapeles">📋
@@ -859,7 +981,9 @@
           <p style="margin-bottom: 1rem; color: #cbd5e1;">
             La intensidad escalar de presión (\(P_{\max}\)) es insuficiente para describir el impacto climático del APS.
             Siguiendo la metodología desarrollada en el LOFA-UACh por el <strong>Dr. José Garcés Vargas</strong>, se
-            calculan variables de estado dimensional y energético sobre la columna marina:
+            calculan variables de estado dimensional y energético sobre la columna marina. Todas se evalúan sobre el
+            <strong>campo MSLP crudo</strong> y la máscara oceánica Natural Earth 10m con <code>east_cap=None</code>;
+            el suavizado gaussiano es solo una capa visual de los mapas.
           </p>
 
           <div class="math-box">
@@ -875,10 +999,25 @@
             </div>
             <p class="math-explanation">
               Donde \(dA(\phi) = R_{\oplus}^2 \cos\phi \Delta\phi \Delta\lambda\) es el elemento diferencial esférico.
-              El área \(A_{1020}\) presenta un mínimo marcado en mayo (\(&lt; 1.0\times 10^6\text{ km}^2\)) y un máximo
-              en primavera austral (\(&gt; 7.5\times 10^6\text{ km}^2\)).
+              En la normal climatológica 1994–2023, mayo es el mínimo estacional:
+              <strong>A<sub>1020</sub> = <span data-clim="area-may">N/D</span>×10⁶ km²</strong>,
+              <strong>I<sub>vol</sub> = <span data-clim="vol-may">N/D</span></strong> y
+              <strong>H<sub>eff</sub> = <span data-clim="heff-may">N/D</span> hPa</strong>.
+              Cuando A<sub>1020</sub> ≤ 0.05×10⁶ km², el motor fija H<sub>eff</sub> = 0 por convención para evitar
+              una división por cero. Que A<sub>1020</sub> sea 0 no significa que la isóbara de 1020 hPa no exista en
+              mayo: en el <strong>promedio multi-anual de los campos medios mensuales</strong> (1994–2023) ninguna
+              celda oceánica alcanza ese umbral; en campos sinópticos diarios de mayo la isóbara sí se observa en la
+              mayoría de los días. El máximo climatológico es
+              <strong><span data-clim="area-max">N/D</span>×10⁶ km²</strong> en
+              <strong><span data-clim="area-max-month">N/D</span></strong>.
             </p>
           </div>
+
+          <p style="margin-top: 1rem; color: #94a3b8; font-size: 0.86rem;">
+            <strong>Nota de dominio.</strong> El dashboard usa \([-56,-10]\times[-130,-70]\); el cuaderno de investigación usa
+            \([-48,-18]\times[-120,-70]\). Por eso A<sub>1020</sub>, I<sub>vol</sub> y el centroide no son
+            numéricamente idénticos, aunque el algoritmo sea el mismo.
+          </p>
         </div>
       </div>
     </div>
@@ -893,9 +1032,10 @@
         </div>
         <div class="science-modal-body">
           <p style="margin-bottom: 1rem; color: #cbd5e1;">
-            Cuando ondas planetarias de Rossby deforman el domo barométrico, el centro de gravedad (\(\diamond\)) se
-            disocia del vértice de máxima presión (\(+\)). El vector de desacople diagnostica objetivamente el régimen
-            sinóptico:
+            Cuando ondas planetarias de Rossby deforman el domo barométrico, el centro de gravedad (◇) se disocia del
+            vértice de máxima presión (+). El vector de desacople diagnostica objetivamente el régimen sinóptico. El
+            núcleo (+) se detecta en la banda subtropical <strong>21°S–40°S / 118°W–74°W</strong> (límite costero
+            73°W) y el centroide (◇) se restringe a \(\lambda \le -72.0^\circ\), ambos sobre el campo crudo:
           </p>
           <div class="math-box">
             <div class="math-formula">
@@ -903,39 +1043,365 @@
               \cos\phi_{\max}\cos\phi_c \sin^2\left(\frac{\Delta\lambda}{2}\right)}\right) \quad [\text{km}]$$
             </div>
             <p class="math-explanation">
-              • <strong>D<sub>nc</sub> &lt; 300 km:</strong> Régimen Concéntrico Simétrico (típico de verano
-              austral).<br>
-              • <strong>D<sub>nc</sub> ≥ 300 km con θ ∈ [30°, 120°]:</strong> Cuña Costera / Compresión hacia Chile
-              Central.<br>
-              • <strong>D<sub>nc</sub> ≥ 300 km con θ ∈ [120°, 210°]:</strong> Bloqueo Patagónico Austral (Rex
-              Blocking).
+              El régimen se clasifica con los umbrales del cliente (<code>main.js</code> y <code>maps.js</code>):
             </p>
           </div>
+
+          <div style="overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin-top: 0.75rem;">
+            <table class="validation-table" style="width:100%;">
+              <thead>
+                <tr><th>Condición</th><th>Régimen (UI)</th><th>Nombre interno del pipeline</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>\(D_{nc} &lt; 300\) km</td><td>Simétrico Concéntrico</td><td><code>Simétrico Concéntrico</code></td></tr>
+                <tr><td>\(D_{nc} \ge 300\) km, \(30^\circ \le \theta &lt; 120^\circ\)</td><td>Cuña Costera (Chile Central)</td><td><code>Dorsal Costera / Compresión</code></td></tr>
+                <tr><td>\(D_{nc} \ge 300\) km, \(120^\circ \le \theta &lt; 210^\circ\)</td><td>Bloqueo Patagónico Austral</td><td><code>Bloqueo Patagónico / Migración Austral</code></td></tr>
+                <tr><td>\(D_{nc} \ge 300\) km, \(\theta &lt; 30^\circ\) o \(\theta \ge 210^\circ\)</td><td>Elongación Oceánica</td><td><code>Desacople Débil / Transición</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p style="margin-top: 0.75rem; color: #cbd5e1;">
+            En la normal 1994–2023, <strong><span data-clim="oceanic-months">N/D</span> de 12 meses</strong> presentan
+            \(\theta\) fuera de \([30^\circ,210^\circ)\), con un rumbo medio de
+            <strong><span data-clim="azimuth-mean">N/D</span>°</strong>. Por eso “Elongación Oceánica” es el régimen
+            predominante y debe explicarse. La configuración de bloqueo se describe como
+            <em>alta de bloqueo / bloqueo tipo Rex</em>, sin afirmar que todos los casos sean un Rex puro.
+          </p>
         </div>
       </div>
     </div>
 
-    <!-- Modal 10: Monitoreo en Caja Norpatagonia -->
-    <div id="modalPatagoniaOverlay" class="science-modal-overlay">
-      <div class="science-modal-container" style="max-width: 800px;">
+    <!-- Modal 10: Metodología de Cálculo del APS -->
+    <div id="modalNotebookOverlay" class="science-modal-overlay">
+      <div class="science-modal-container" style="max-width: 900px;">
         <div class="science-modal-header">
-          <h2 class="science-modal-title"><span>🏔️</span> Monitoreo Barométrico en Caja Norpatagonia</h2>
-          <button class="modal-close-btn" data-close="modalPatagoniaOverlay" aria-label="Cerrar modal">✕</button>
+          <h2 class="science-modal-title"><span>📓</span> Metodología de Cálculo del APS</h2>
+          <button class="modal-close-btn" data-close="modalNotebookOverlay" aria-label="Cerrar modal">✕</button>
         </div>
-        <div class="science-modal-body">
-          <p style="margin-bottom: 1rem; color: #cbd5e1;">
-            La Caja Norpatagonia \([-45.0^\circ\text{S}, -41.0^\circ\text{S}] \times [-78.0^\circ\text{W},
-            -72.0^\circ\text{W}]\) cubre la entrada al Golfo de Penas, Chiloé y los fiordos patagónicos.
-          </p>
-          <div class="math-box">
-            <div class="math-formula">
-              $$P_{\text{patagonia}} = \frac{\sum_{\text{box}} P(\phi, \lambda) \cos\phi}{\sum_{\text{box}} \cos\phi}
-              \quad [\text{hPa}]$$
+        <div class="science-modal-body" style="font-size: 0.92rem; line-height: 1.6;">
+          <div style="background: rgba(0, 210, 255, 0.08); border-left: 4px solid var(--color-accent); padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1.25rem;">
+            <p style="margin: 0; color: #e2e8f0; font-size: 0.88rem;">
+              <strong>Referencia:</strong> El dashboard conserva la física descrita en
+              <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md#7-anexo-trazabilidad-con-el-cuaderno-institucional"
+                target="_blank" rel="noopener" style="color: var(--color-accent); font-weight: 600; text-decoration: underline;">docs/METODOLOGIA.md</a>.
+              Esta ventana y el documento técnico reproducen el método completo para que no sea necesario consultar el
+              cuaderno de investigación original.
+            </p>
+          </div>
+
+          <h3>1. Qué entra y qué sale</h3>
+          <p>El método parte de la presión media a nivel del mar (MSLP) de ERA5 y produce un conjunto de indicadores
+            continuos del APS. La diferencia con un seguimiento tradicional es que no se limita a un único punto:
+            construye un <strong>par dinámico</strong> (núcleo + centroide) y varias integrales de masa.</p>
+          <div style="overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin-top: 0.75rem;">
+            <table class="validation-table" style="width:100%;">
+              <thead><tr><th>Aspecto</th><th>Cuaderno de investigación</th><th>Dashboard web</th></tr></thead>
+              <tbody>
+                <tr><td>Entrada</td><td>NetCDF diario de MSLP ERA5, 0.25°</td><td>ERA5 horario, promediado diario</td></tr>
+                <tr><td>Dominio</td><td>-48°S a -18°S, -120°W a -70°W</td><td>-56°S a -10°S, -130°W a -70°W</td></tr>
+                <tr><td>Núcleo</td><td>21°S–40°S / 118°W–74°W, λ ≤ -73°W</td><td>Igual, con metadatos de banda y salvaguarda de tierra</td></tr>
+                <tr><td>Centroide</td><td>λ ≤ -72°W</td><td>Igual, con salvaguarda de tierra</td></tr>
+                <tr><td>Salidas</td><td>\(P_{\max}\), núcleo, centroide, \(A_{1020}\), \(I_{\text{vol}}\), \(D_{nc}\), \(\theta\)</td><td>Además \(H_{\text{eff}}\), \(p_{\text{patagonia}}\), régimen y validación</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>2. El problema: un máximo discreto no es un anticiclón</h3>
+          <p>La dorsal barométrica del APS es extensa y relativamente plana. Si se toma el nodo de mayor presión de la
+            grilla de \(0.25^\circ\), dos días consecutivos pueden elegir celdas distintas y producir un “salto”
+            artificial de cientos de kilómetros. Además, un único punto no describe un cuerpo asimétrico, elongado o
+            desacoplado. El método resuelve ambos problemas con un ajuste parabólico continuo y un centroide de masa.</p>
+
+          <figure class="notebook-figure">
+            <svg viewBox="0 0 720 300" role="img" aria-labelledby="notebookSvgTitle notebookSvgDesc" font-family="Outfit, sans-serif">
+              <title id="notebookSvgTitle">Vista en planta del domo de presión del APS</title>
+              <desc id="notebookSvgDesc">Grilla ERA5 de 0.25 grados, isóbara umbral cerrada P_ref, nodo discreto frente al núcleo parabólico continuo (+), centroide de masa (◇) y vector horizontal de desacople D_nc y acimut theta.</desc>
+              <defs>
+                <pattern id="notebookGridPattern" width="30" height="30" patternUnits="userSpaceOnUse">
+                  <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#1e3a5f" stroke-width="1" opacity="0.85"/>
+                </pattern>
+                <radialGradient id="notebookDomeFill" cx="62%" cy="48%" r="55%">
+                  <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.34"/>
+                  <stop offset="65%" stop-color="#0ea5e9" stop-opacity="0.14"/>
+                  <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.03"/>
+                </radialGradient>
+                <marker id="notebookArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L9,3 z" fill="#f43f5e"/>
+                </marker>
+              </defs>
+
+              <!-- Grilla oceánica y borde continental -->
+              <rect x="45" y="34" width="540" height="226" fill="url(#notebookGridPattern)" stroke="#1e3a5f" stroke-width="1"/>
+              <rect x="585" y="34" width="90" height="226" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+              <text x="630" y="152" text-anchor="middle" fill="#64748b" font-size="11" font-weight="600">Continente</text>
+              <text x="630" y="168" text-anchor="middle" fill="#64748b" font-size="10">(70°W)</text>
+
+              <!-- Isóbara umbral cerrada P_ref (elongación oceánica WNW) -->
+              <path d="M 135 128 C 130 72, 285 58, 445 90 C 525 106, 545 170, 495 212 C 435 252, 235 234, 162 182 C 142 166, 138 148, 135 128 Z"
+                    fill="url(#notebookDomeFill)" stroke="#34d399" stroke-width="2" stroke-dasharray="7 5"/>
+
+              <!-- Contorno interno alrededor del núcleo -->
+              <path d="M 372 134 C 382 106, 464 104, 492 134 C 512 158, 494 192, 452 198 C 406 204, 364 168, 372 134 Z"
+                    fill="none" stroke="#fbbf24" stroke-width="1.5" stroke-opacity="0.75"/>
+
+              <!-- Referencia Norte y arco de acimut theta -->
+              <line x1="442" y1="146" x2="442" y2="88" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 3"/>
+              <text x="442" y="82" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700">N</text>
+              <path d="M 442 122 A 24 24 0 1 1 418 143" fill="none" stroke="#f43f5e" stroke-width="1.3"/>
+              <text x="466" y="114" fill="#f43f5e" font-size="11" font-weight="700">θ</text>
+
+              <!-- Nodo discreto vs Núcleo continuo (+) -->
+              <circle cx="420" cy="150" r="4" fill="#94a3b8"/>
+              <text x="415" y="170" text-anchor="end" fill="#94a3b8" font-size="10">Nodo discreto</text>
+              <g stroke="#fbbf24" stroke-width="3" stroke-linecap="round">
+                <line x1="442" y1="132" x2="442" y2="160"/>
+                <line x1="428" y1="146" x2="456" y2="146"/>
+              </g>
+              <text x="462" y="150" fill="#fbbf24" font-size="12" font-weight="700">Núcleo (+)</text>
+
+              <!-- Centroide ponderado (◇) -->
+              <path d="M 305 122 l 10 11 l -10 11 l -10 -11 z" fill="#22d3ee" stroke="#e0f2fe" stroke-width="1.5"/>
+              <text x="288" y="137" text-anchor="end" fill="#22d3ee" font-size="12" font-weight="700">Centroide (◇)</text>
+
+              <!-- Vector horizontal D_nc -->
+              <line x1="434" y1="145" x2="321" y2="134" stroke="#f43f5e" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#notebookArrow)"/>
+              <text x="378" y="128" text-anchor="middle" fill="#f43f5e" font-size="12" font-weight="700">D_nc</text>
+
+              <!-- Etiquetas de contexto -->
+              <text x="45" y="24" fill="#94a3b8" font-size="12">Vista en planta (λ, φ) · Grilla ERA5 0.25°</text>
+              <text x="155" y="216" fill="#34d399" font-size="12" font-weight="600">Isóbara P_ref (1020 hPa)</text>
+              <text x="315" y="282" text-anchor="middle" fill="#94a3b8" font-size="11">Cuerpo A_1020 · Masa I_vol</text>
+            </svg>
+            <figcaption>Esquema conceptual: el ajuste parabólico continuo reemplaza el máximo discreto de la grilla y el centroide resume la masa del domo.</figcaption>
+          </figure>
+
+          <h3>3. Los cinco bloques del cálculo</h3>
+          <p>El cuaderno organiza el cálculo en cinco bloques encadenados. Cada bloque se puede desplegar para ver sus
+            parámetros y su lógica.</p>
+
+          <details class="notebook-detail">
+            <summary>3.1 Máscara oceánica y dominio</summary>
+            <p>El cuaderno construye una máscara binaria de océano con los polígonos Natural Earth 10m. Une todas las
+              geometrías de tierra con <code>unary_union</code> y evalúa cada celda con <code>shapely.contains_xy</code>;
+              el océano es el complemento de la tierra.</p>
+            <div class="formula-box">
+              océano = ¬tierra<br>
+              dominio del cuaderno: [-48°S, -18°S] × [-120°W, -70°W]
             </div>
-            <p class="math-explanation">
-              Presiones medias sostenidas por encima de \(1018.0\text{ hPa}\) en este cuadrante señalan la invasión de
-              una dorsal cálida de bloqueo, forzando estabilidad atmosférica extrema, despeje radiativo y gatillando
-              olas de calor marinas en la Patagonia.
+            <ul>
+              <li><strong>Núcleo:</strong> se enmascara tierra y todo punto al este de 73°W (<code>lon &gt; -73</code>)
+                para evitar la orografía andina.</li>
+              <li><strong>Centroide:</strong> se exige <code>lon ≤ -72°W</code> para mantener la masa en el Pacífico
+                abierto.</li>
+              <li><strong>Motivo:</strong> evitar que un máximo andino o una alta subpolar capturen el centro
+                subtropical.</li>
+            </ul>
+            <p><strong>Diferencia con el dashboard:</strong> las métricas usan <code>east_cap=None</code> sobre el
+              dominio extendido; la capa visual conserva el tope -70.5°W. El núcleo y el centroide añaden las mismas
+              restricciones costeras.</p>
+          </details>
+
+          <details class="notebook-detail">
+            <summary>3.2 Núcleo subtropical: del nodo discreto al vértice continuo</summary>
+            <p><code>find_subtropical_monthly_center</code> busca el máximo local con
+              <code>maximum_filter(size=7)</code> sobre el campo crudo, anula dos celdas de borde y selecciona el
+              candidato de mayor presión dentro de 21°S–40°S / 118°W–74°W. Si no hay candidato, usa el respaldo
+              22°S–38°S / 115°W–75°W.</p>
+            <p>En la ventana 5×5 alrededor del candidato, las celdas de tierra se reemplazan por
+              \(P_{\max}^{\text{local}} - 5.0\text{ hPa}\) para no romper el gradiente. Después,
+              <code>fit_quadratic_2d</code> ajusta:</p>
+            <div class="math-box">
+              <div class="math-formula">
+                $$P(x,y)=a x^2+b y^2+c x y+d x+e y+f,\qquad \nabla P=\mathbf{0}$$
+              </div>
+              <p class="math-explanation">
+                El vértice se acepta si \(a &lt; 0\), \(b &lt; 0\), \(\det(H)=4ab-c^2&gt;10^{-4}\),
+                \(|x^*|,|y^*|\le 0.35^\circ\) y \(|P_{\text{fit}}-P_{\text{disco}}| &lt; 3.0\text{ hPa}\). Si falla,
+                se conserva el nodo discreto.
+              </p>
+            </div>
+            <p><strong>Diferencia con el dashboard:</strong> el motor web añade metadatos de banda
+              (<code>candidate</code>, <code>fallback</code>, <code>boundary</code>) y una salvaguarda final si el
+              vértice cae en tierra. El número mínimo de puntos válidos es 6 en la réplica del núcleo; 9 es el valor
+              genérico por defecto de <code>fit_quadratic_2d</code>.</p>
+          </details>
+
+          <details class="notebook-detail">
+            <summary>3.3 Cuerpo, área y masa barométrica</summary>
+            <p><code>compute_cell_areas_km2</code> construye la matriz de áreas esféricas:</p>
+            <div class="formula-box">
+              \(dA(\phi)=R_{\oplus}^2\cos\phi\,\Delta\phi\,\Delta\lambda\)
+            </div>
+            <p>Con \(R_{\oplus}=6371.0\text{ km}\) en el cuaderno. Luego <code>compute_area_and_volume_indices</code>
+              calcula, sobre la máscara oceánica y el campo crudo:</p>
+            <div class="formula-box">
+              \(A_{1020}=\frac{1}{10^6}\sum_{\text{mar},\,P\ge1020}dA\)<br>
+              \(I_{\text{vol}}=\frac{1}{10^6}\sum_{\text{mar}}\max(P-1020,0)\,dA\)
+            </div>
+            <p>Si no hay celdas activas, el cuaderno devuelve 0 para ambas. El <strong>dashboard añade</strong> el
+              espesor efectivo \(H_{\text{eff}}=I_{\text{vol}}/A_{1020}\), que no se calcula en el cuaderno, y lo fija
+              en 0 cuando \(A_{1020}\le0.05\times10^6\text{ km}^2\).</p>
+            <p><strong>Matiz de mayo:</strong> en el campo medio mensual de 30 años, \(A_{1020}=0\); en campos diarios
+              de mayo la isóbara de 1020 hPa se observa en la mayoría de los días.</p>
+          </details>
+
+          <details class="notebook-detail">
+            <summary>3.4 Centroide barométrico adaptativo</summary>
+            <p><code>compute_baric_centroid_adaptativo</code> calcula el centro de masa de la sobrepresión oceánica.
+              Primero restringe la máscara a \(\lambda\le-72^\circ\text{W}\), luego elige el umbral:</p>
+            <div class="formula-box">
+              \(P_{\text{ref}}=1020\text{ hPa}\) si \(P_{\max}\ge1020\text{ hPa}\);
+              \(P_{\text{ref}}=P_{\max}-4\text{ hPa}\) si \(P_{\max}&lt;1020\text{ hPa}\).
+            </div>
+            <p>Los pesos son \(W=\max(P-P_{\text{ref}},0)\cdot dA\) y el centroide es:</p>
+            <div class="formula-box">
+              \(\phi_c=\frac{\sum W\phi}{\sum W},\qquad \lambda_c=\frac{\sum W\lambda}{\sum W}\)
+            </div>
+            <p>Si la suma de pesos es nula, o si \(\lambda_c&gt;-72^\circ\text{W}\), el cuaderno devuelve
+              <code>NaN</code>. El dashboard añade una salvaguarda: si el centroide cae en tierra, lo desplaza a la
+              celda oceánica válida más cercana.</p>
+          </details>
+
+          <details class="notebook-detail">
+            <summary>3.5 Vector de desacople y regímenes sinópticos</summary>
+            <p>El vector une el núcleo \((\phi_1,\lambda_1)\) con el centroide \((\phi_2,\lambda_2)\):</p>
+            <div class="formula-box">
+              \(D_{nc}=2R\arcsin\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right)+\cos\phi_1\cos\phi_2\sin^2\left(\frac{\Delta\lambda}{2}\right)}\)<br>
+              \(\theta=\operatorname{atan2}(\sin\Delta\lambda\cos\phi_2,\ \cos\phi_1\sin\phi_2-\sin\phi_1\cos\phi_2\cos\Delta\lambda)\)
+            </div>
+            <ul>
+              <li>\(D_{nc}&lt;300\) km: Simétrico Concéntrico.</li>
+              <li>\(D_{nc}\ge300\) km y \(30^\circ\le\theta&lt;120^\circ\): Cuña Costera (Chile Central).</li>
+              <li>\(D_{nc}\ge300\) km y \(120^\circ\le\theta&lt;210^\circ\): Bloqueo Patagónico Austral.</li>
+              <li>\(D_{nc}\ge300\) km y \(\theta&lt;30^\circ\) o \(\theta\ge210^\circ\): Elongación Oceánica /
+                Desacople Débil.</li>
+            </ul>
+            <p><strong>Diferencia con el dashboard:</strong> el cuaderno calcula \(D_{nc}\) y \(\theta\) en el bloque
+              mensual de fase; el dashboard los calcula a diario con la misma física y los muestra en el KPI de
+              desacople.</p>
+          </details>
+
+          <h3>4. Cómo se agrega en el tiempo</h3>
+          <p><code>track_spsh_daily</code> abre el NetCDF, reordena la latitud, recorta el dominio, convierte
+            <code>msl/100</code> a hPa y recorre cada <code>valid_time</code>. Para cada día guarda la fecha, el núcleo
+            (<code>core_lat</code>, <code>core_lon</code>, <code>p_max</code>), el centroide
+            (<code>cent_lat</code>, <code>cent_lon</code>), <code>area_1020</code> y <code>vol_1020</code>.</p>
+          <div class="formula-box">
+            serie diaria → <code>resample('1MS').mean()</code> → métricas sobre cada campo mensual →
+            climatología 1994–2023
+          </div>
+          <ul>
+            <li><strong>Climatología field-first:</strong> para cada mes se promedian los campos mensuales de 1994–2023
+              y se calculan las métricas sobre el campo medio. Es la base de los 12 mapas y de
+              <code>climatology_monthly</code> en el dashboard.</li>
+            <li><strong>Ciclo metric-first:</strong> el cuaderno también promedia las métricas mensuales por mes
+              (<code>groupby('month')</code>) para el ciclo de 5 paneles. No es idéntico al field-first; el dashboard
+              usa field-first + interpolación DOY.</li>
+            <li><strong>Anomalía:</strong> el cuaderno resta el campo climatológico mensual al campo de 2026
+              (<code>field_2026 - field_clim</code>). El dashboard separa la anomalía espacial diaria (vs media del
+              dominio) de la anomalía WMO (vs normal DOY).</li>
+            <li><strong>Correlaciones:</strong> el cuaderno calcula Pearson entre \(P_{\max}\), \(A_{1020}\) e
+              \(I_{\text{vol}}\) (global y por mes). El dashboard no publica esas correlaciones; publica validación
+              multimodelo.</li>
+          </ul>
+
+          <h3>5. Bloques del cuaderno y su correspondencia</h3>
+          <div style="overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin-top: 0.75rem;">
+            <table class="validation-table" style="width:100%;">
+              <thead><tr><th>Celda</th><th>Contenido</th><th>Salida</th><th>Equivalente web</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td>Título, período y entorno</td><td>—</td><td>—</td></tr>
+                <tr><td>2</td><td>Google Colab / Drive y rutas</td><td>—</td><td>Configuración local</td></tr>
+                <tr><td>3</td><td>Presentación de funciones</td><td>—</td><td>—</td></tr>
+                <tr><td>4</td><td>Funciones de cálculo</td><td><code>get_ocean_mask</code>, <code>fit_quadratic_2d</code>, <code>compute_cell_areas_km2</code>, <code>compute_area_and_volume_indices</code>, <code>compute_baric_centroid_adaptativo</code>, <code>find_subtropical_monthly_center</code>, <code>track_spsh_daily</code></td><td><code>pipeline/aps_metrics.py</code></td></tr>
+                <tr><td>5</td><td>Diagnóstico diario 2026 y variabilidad interanual</td><td>—</td><td>—</td></tr>
+                <tr><td>6</td><td>Serie diaria 2026, histórico 1994–2026 y resumen anual</td><td>CSV diarios/anuales y figura interanual de 5 paneles</td><td><code>calculate_aps_metrics.py</code>, payload y CSV</td></tr>
+                <tr><td>7</td><td>Base mensual unificada y climatologías 1994–2023</td><td>—</td><td>—</td></tr>
+                <tr><td>8</td><td>Base mensual 1994–2026, 12 mapas climatológicos y ciclo de 5 paneles</td><td><code>df_monthly_all</code>, <code>clim_monthly_2d</code>, <code>df_clim_period</code></td><td><code>compute_climatology.py</code> y <code>export_climatology_grid.py</code></td></tr>
+                <tr><td>9</td><td>Cinemática y morfología mensual 2025–2026</td><td>—</td><td>—</td></tr>
+                <tr><td>10</td><td>Comparación mensual 2025–2026 vs climatología</td><td>5 paneles comparativos</td><td>Series temporales del dashboard</td></tr>
+                <tr><td>11</td><td>Mapas mensuales de presión y anomalías 2026</td><td>—</td><td>—</td></tr>
+                <tr><td>12</td><td>Mapas mensuales de presión y anomalías ene–sep 2026</td><td>3×3 mapas</td><td>Mapas 2D publicados</td></tr>
+                <tr><td>13</td><td>Bloqueos costeros y cuñas australes</td><td>—</td><td>—</td></tr>
+                <tr><td>14</td><td>Caja Norpatagonia 41–45°S / 78–72°W</td><td>Serie mensual, insets may/sep y mapas jun/sep</td><td><code>p_patagonia</code> (serie de investigación)</td></tr>
+                <tr><td>15</td><td>Diagrama de fase espacial 2D</td><td>—</td><td>—</td></tr>
+                <tr><td>16</td><td>Diagrama de fase y \(D_{nc}\)/\(\theta\) mensual 2026</td><td>Trayectoria y panel de distancia</td><td><code>charts.js</code> (fase diaria) y KPI</td></tr>
+                <tr><td>17</td><td>Anomalía vectorial de posición</td><td>—</td><td>—</td></tr>
+                <tr><td>18</td><td>Anomalía vectorial de posición 2026 vs climatología</td><td>Vectores de desplazamiento</td><td>No se reproduce; el dashboard muestra trayectoria y KPI</td></tr>
+                <tr><td>19</td><td>Vacía</td><td>—</td><td>—</td></tr>
+                <tr><td>20</td><td>Diagnóstico integral 2D 2026 vs climatología</td><td>Mapas y métricas comparadas</td><td>KPIs y series del dashboard</td></tr>
+                <tr><td>21</td><td>Correlación de los índices</td><td>—</td><td>—</td></tr>
+                <tr><td>22</td><td>Correlaciones Pearson \(P_{\max}\)–\(A_{1020}\)–\(I_{\text{vol}}\)</td><td>Matriz global y correlaciones mensuales</td><td>No se publica; el dashboard usa validación multimodelo</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>6. Cuaderno vs. dashboard</h3>
+          <div style="overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); margin-top: 0.75rem;">
+            <table class="validation-table" style="width:100%;">
+              <thead><tr><th>Aspecto</th><th>Cuaderno de investigación</th><th>Dashboard web</th></tr></thead>
+              <tbody>
+                <tr><td>Dominio</td><td>-48/-18, -120/-70</td><td>-56/-10, -130/-70</td></tr>
+                <tr><td>Radio terrestre</td><td>6371.0 km</td><td>6371.0088 km</td></tr>
+                <tr><td>Entrada temporal</td><td>NetCDF diario</td><td>ERA5 horario → diario</td></tr>
+                <tr><td>Núcleo</td><td>Banda 21–40°S, λ ≤ -73°W</td><td>Igual + metadatos y salvaguarda de tierra</td></tr>
+                <tr><td>\(A_{1020}\) / \(I_{\text{vol}}\)</td><td>Sí</td><td>Sí</td></tr>
+                <tr><td>\(H_{\text{eff}}\)</td><td>No</td><td>Sí, derivada como \(I_{\text{vol}}/A_{1020}\)</td></tr>
+                <tr><td>Centroide</td><td>λ ≤ -72°W; NaN si no hay peso</td><td>Igual + salvaguarda de tierra</td></tr>
+                <tr><td>\(D_{nc}\) / \(\theta\)</td><td>Bloque mensual de fase</td><td>Diario</td></tr>
+                <tr><td>Climatología</td><td>12 mapas field-first + ciclo metric-first</td><td>Field-first + interpolación DOY</td></tr>
+                <tr><td>Anomalía</td><td>Campo vs climatología</td><td>Espacial vs media diaria + WMO DOY</td></tr>
+                <tr><td>Pronóstico</td><td>No</td><td>GFS +0–168 h</td></tr>
+                <tr><td>Validación</td><td>No</td><td>RMSE, BIAS, r, Willmott</td></tr>
+                <tr><td>Correlaciones internas</td><td>Sí</td><td>No</td></tr>
+                <tr><td>Salidas</td><td>CSV y figuras</td><td>Payload, CSV y mapas 2D</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>7. Glosario y reproducibilidad</h3>
+          <details class="notebook-detail">
+            <summary>7.1 Glosario de variables</summary>
+            <div style="overflow-x: auto;">
+              <table class="validation-table" style="width:100%;">
+                <thead><tr><th>Término</th><th>Definición</th></tr></thead>
+                <tbody>
+                  <tr><td>\(P_{\max}\)</td><td>Presión máxima del núcleo, resuelta por el ajuste parabólico submalla.</td></tr>
+                  <tr><td>Núcleo (+)</td><td>Vértice continuo de máxima presión y subsidencia.</td></tr>
+                  <tr><td>Centroide (◇)</td><td>Centro de masa de la sobrepresión oceánica sobre \(P_{\text{ref}}\).</td></tr>
+                  <tr><td>\(A_{1020}\)</td><td>Área oceánica con \(P\ge1020\) hPa.</td></tr>
+                  <tr><td>\(I_{\text{vol}}\)</td><td>Integral de la sobrepresión sobre 1020 hPa.</td></tr>
+                  <tr><td>\(H_{\text{eff}}\)</td><td>Espesor efectivo \(I_{\text{vol}}/A_{1020}\), derivado en el dashboard.</td></tr>
+                  <tr><td>\(P_{\text{ref}}\)</td><td>Umbral 1020 hPa o \(P_{\max}-4\) hPa en meses débiles.</td></tr>
+                  <tr><td>\(D_{nc}\)</td><td>Distancia ortodrómica entre núcleo y centroide.</td></tr>
+                  <tr><td>\(\theta\)</td><td>Rumbo náutico del vector núcleo → centroide.</td></tr>
+                  <tr><td>DOY</td><td>Día del año usado para interpolar la normal climatológica.</td></tr>
+                  <tr><td>Field-first</td><td>Promediar campos y luego calcular métricas.</td></tr>
+                  <tr><td>Metric-first</td><td>Promediar métricas mensuales calculadas previamente.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          <details class="notebook-detail">
+            <summary>7.2 Reproducibilidad y trazabilidad</summary>
+            <p>La implementación operativa es <code>pipeline/aps_metrics.py</code>, sellada con
+              <code>ALGORITHM_VERSION = "v6.0_notebook_band"</code>. El cuaderno de investigación es el prototipo
+              metodológico; el pipeline es la versión versionada que alimenta el payload, las rejillas y las series.
+              Los tests de física y contratos verifican curvatura negativa, continuidad del centroide, núcleo
+              subtropical, cero centros en tierra y consistencia del payload.</p>
+            <p>Para reproducir: <code>./venv/bin/python -m unittest discover -s tests -v</code> y seguir la secuencia
+              de <code>docs/METODOLOGIA.md</code> §7.</p>
+          </details>
+
+          <div style="background: rgba(245, 158, 11, 0.08); border-left: 4px solid #f59e0b; padding: 0.75rem 1rem; border-radius: 4px; margin-top: 1.25rem;">
+            <p style="margin: 0; color: #e2e8f0; font-size: 0.9rem;">
+              <strong>Alcance.</strong> El observatorio no calcula el Índice de Surgencia de Bakun ni el transporte de
+              Ekman. Versiones iniciales intentaron estimar esos términos; se retiraron por exceder el objetivo de
+              monitoreo estructural del APS. Ver
+              <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh/dashboard-APS/blob/main/docs/METODOLOGIA.md"
+                target="_blank" rel="noopener" style="color: var(--color-accent);">docs/METODOLOGIA.md §5</a>.
             </p>
           </div>
         </div>
@@ -956,18 +1422,22 @@
           <a href="https://github.com/Laboratorio-Oceanografia-Fisica-UACh" target="_blank" rel="noopener">GitHub
             LOFA</a>
           <button id="footerMethodologyBtn" class="footer-link-btn">Metodología</button>
+          <button id="footerNotebookBtn" class="footer-link-btn">Método</button>
           <button id="footerCitationBtn" class="footer-link-btn">Cómo Citar</button>
+          <button id="footerCoverageBtn" class="footer-link-btn">Cobertura</button>
         </div>
       </div>
     </footer>
 
     <!-- Scripts del Dashboard con versión para evitar caché local -->
-    <script src="js/model_selector.js?v=5.4"></script>
-    <script src="js/grid_store.js?v=5.4"></script>
-    <script src="js/roi.js?v=5.4"></script>
-    <script src="js/maps.js?v=5.4"></script>
-    <script src="js/charts.js?v=5.4"></script>
-    <script src="js/main.js?v=5.4"></script>
+    <script src="js/date_logic.js?v=5.5"></script>
+    <script src="js/url_state.js?v=5.5"></script>
+    <script src="js/model_selector.js?v=5.5"></script>
+    <script src="js/grid_store.js?v=5.5"></script>
+    <script src="js/roi.js?v=5.5"></script>
+    <script src="js/maps.js?v=5.5"></script>
+    <script src="js/charts.js?v=5.5"></script>
+    <script src="js/main.js?v=5.5"></script>
 </body>
 
 </html>

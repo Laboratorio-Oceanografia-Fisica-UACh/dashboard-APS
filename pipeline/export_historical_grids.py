@@ -147,7 +147,7 @@ def _prepare_ocean_grid_fields(ds_slice, land_union):
     Calcula la máscara oceánica en la resolución nativa de 0.25° para que la
     convolución normalizada marina (sigma=1.0) se aplique sobre el mismo
     dominio físico (Pacífico abierto, NaN en tierra y al este de -70.5°W) que
-    utiliza el motor V5.3 de métricas.
+    utiliza el motor V6.0 de métricas.
     """
     lats_full = ds_slice["latitude"].values
     lons_full = ds_slice["longitude"].values

@@ -5,9 +5,11 @@ Descargador automatizado de pronósticos operativos a 7 días de NOAA GFS
 Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)
 Licencia: GNU AGPLv3
 
-El dominio de descarga es amplio, pero el recorte y todas las métricas V5.3
-se calculan estrictamente en [-48°S, -18°S] x [-120°W, -70°W], con la misma
-física del motor común y la máscara Natural Earth 10m usada por ERA5.
+El dominio de descarga es amplio, pero el recorte de visualización y todas las
+métricas V6.0 se calculan estrictamente en el dominio extendido
+[-56°S, -10°S] x [-130°W, -70°W]. El núcleo se restringe a la banda subtropical
+21–40°S del notebook, con la misma física del motor común y la máscara Natural
+Earth 10m usada por ERA5.
 """
 
 import argparse
@@ -29,6 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from pipeline.aps_metrics import (
+    ALGORITHM_VERSION,
     TRACK_LAT_NORTH,
     TRACK_LAT_SOUTH,
     TRACK_LON_WEST,
@@ -82,7 +85,7 @@ FORECAST_FIELDS = [
     "regime",
 ]
 
-ARCHIVE_COLUMNS = ["cycle", "generated_at"] + FORECAST_FIELDS
+ARCHIVE_COLUMNS = ["cycle", "generated_at", "algorithm_version"] + FORECAST_FIELDS
 
 
 def check_gfs_dependencies():
@@ -190,7 +193,7 @@ def get_latest_gfs_cycle(timeout=REQUEST_TIMEOUT, retries=MAX_RETRIES):
 def _normalize_and_crop_grid(pressure, lats, lons):
     """
     Normaliza longitudes a [-180, 180], ordena la grilla y recorta al dominio
-    de seguimiento ERA5 [-48°S, -18°S] x [-120°W, -70°W].
+    de despliegue extendido [-56°S, -10°S] x [-130°W, -70°W].
     """
     lats = np.asarray(lats, dtype=float)
     lons = np.asarray(lons, dtype=float)
@@ -231,7 +234,7 @@ def _load_cropped_pressure(grib_path):
 
 def _extract_metrics_and_grid(grib_path, land_union, valid_date, forecast_hour):
     """
-    Calcula métricas V5.3 y construye el documento de rejilla 2D real aplicando
+    Calcula métricas V6.0 y construye el documento de rejilla 2D real aplicando
     máscara oceánica Natural Earth 10m (null en tierra) y convolución normalizada
     coherente con compute_daily_aps_metrics.
     """
@@ -239,17 +242,20 @@ def _extract_metrics_and_grid(grib_path, land_union, valid_date, forecast_hour):
     if pressure.size == 0:
         return None, None
 
-    ocean_mask = generate_ocean_mask_10m(lats, lons, land_union)
+    # Máscara científica sin tope -70.5 y máscara visual con tope.
+    metric_mask = generate_ocean_mask_10m(lats, lons, land_union, east_cap=None)
+    display_mask = generate_ocean_mask_10m(lats, lons, land_union)
     metrics = compute_daily_aps_metrics(
         pressure, lats, lons,
         land_union=land_union,
-        ocean_mask=ocean_mask,
+        ocean_mask=metric_mask,
         sigma=1.0,
+        compute_display=False,
     )
     if metrics is None:
         return None, None
 
-    smoothed = normalized_convolution_ocean(pressure, ocean_mask, sigma=1.0)
+    smoothed = normalized_convolution_ocean(pressure, display_mask, sigma=1.0)
     grid_document = build_grid_document(
         model_id="noaa_gfs_forecast",
         date=valid_date,
@@ -393,7 +399,11 @@ def _build_archive_rows(forecast, cycle, generated_at):
     rows = []
     n_steps = len(forecast["dates"])
     for index in range(n_steps):
-        row = {"cycle": cycle, "generated_at": generated_at}
+        row = {
+            "cycle": cycle,
+            "generated_at": generated_at,
+            "algorithm_version": ALGORITHM_VERSION,
+        }
         for field in FORECAST_FIELDS:
             row[field] = forecast[field][index]
         rows.append(row)
@@ -428,7 +438,7 @@ def archive_forecast(forecast, cycle, generated_at, history_path, web_csv_path):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Descargador de pronóstico NOAA GFS para el APS (V5.3)"
+        description="Descargador de pronóstico NOAA GFS para el APS (V6.0)"
     )
     parser.add_argument("--output-json", type=str,
                         default="data/processed/gfs_forecast_aps.json",
@@ -493,6 +503,7 @@ def main():
         "model_name": "NOAA GFS (Pronóstico Operativo 7 Días)",
         "cycle": cycle_label,
         "generated_at": generated_at,
+        "algorithm_version": ALGORITHM_VERSION,
         "forecast": forecast,
     }
 

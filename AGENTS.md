@@ -110,11 +110,25 @@ If you are unsure, DO NOT commit.
 
 The numerical algorithms in `pipeline/` are adapted directly from the reference research notebook (`Anticiclon.ipynb`) developed by LOFA researchers. AI agents must keep mathematical consistency with these exact formulations:
 
-### 3.1 Spatial Domain & Physical Constants
+### 3.1 Spatial Domains, Algorithm Version & Physical Constants
 ```python
-DOM_LAT_MIN, DOM_LAT_MAX = -56.0, -10.0
-DOM_LON_MIN, DOM_LON_MAX = -130.0, -70.0
-P_THRESHOLD = 1020.0       # Enclosing isobars threshold (hPa)
+ALGORITHM_VERSION = "v6.0_notebook_band"
+
+# Display domain: downloads, 2D grids, maps, ROI and mass metrics.
+DISPLAY_LAT_NORTH, DISPLAY_LAT_SOUTH = -10.0, -56.0
+DISPLAY_LON_WEST, DISPLAY_LON_EAST = -130.0, -70.0
+TRACK_* = DISPLAY_*          # legacy alias, same extended domain
+
+# Exclusive subtropical core window (Anticiclon.ipynb replica).
+CORE_LAT_NORTH, CORE_LAT_SOUTH = -21.0, -40.0
+CORE_LON_WEST, CORE_LON_EAST = -118.0, -74.0
+CORE_EAST_LIMIT = -73.0
+CENTROID_EAST_LIMIT = -72.0
+CORE_FILTER_SIZE = 7
+CORE_FIT_WINDOW = 2
+CORE_LAND_FILL_DELTA_HPA = 5.0
+
+P_THRESHOLD = 1020.0       # Fixed enclosing isobar threshold (hPa)
 R_EARTH_KM = 6371.0088     # IUGG Earth mean radius (km)
 
 # Northern Patagonia Monitoring Box (Current ROI proof-of-concept):
@@ -122,22 +136,34 @@ PATAGONIA_LAT_MIN, PATAGONIA_LAT_MAX = -45.0, -41.0
 PATAGONIA_LON_MIN, PATAGONIA_LON_MAX = -78.0, -72.0
 ```
 
-> **Domain note (v5.4):** The operative domain is
-> `[-56°S, -10°S] × [-130°W, -70°W]` (185×261 native cells at 0.25°), a strict
-> subset of the downloaded ERA5 window `[-10, -130, -56, -65]` (verified on all
-> 87 NetCDF files, 1940–2026). The effective eastern limit is the ocean mask at
-> **-70.5°W** (§3.7): the interval (-70.0, -65.0] contains no valid oceanic
-> cells and must not be presented as covered by isobars. The northern, southern
-> and western edges coincide with the raw NetCDF bounds; a core landing on them
-> indicates a pressure maximum at the edge of the downloaded area, not an
-> algorithm error.
+> **Domain note (v6.0):** Two domains coexist. `DISPLAY_DOMAIN =
+> [-56°S, -10°S] × [-130°W, -70°W]` remains intact for downloads, 2D grids,
+> maps, ROI, `A_1020`, `I_vol`, `H_eff` and the centroid. `CORE_DOMAIN =
+> [-40°S, -21°S] × [-118°W, -74°W]` is the only search window for the
+> subtropical core, with `CORE_EAST_LIMIT = -73.0°W`. Scientific masks use
+> Natural Earth 10m with `east_cap=None`; only the visual layer keeps
+> `-70.5°W`. The effective eastern visual limit is still the ocean mask at
+> **-70.5°W** (§3.7). A core at the display edge would indicate a censored
+> maximum, but core detection is now restricted to the subtropical band.
 
-### 3.2 Subgrid 2D Continuous Parabolic Peak (`fit_quadratic_2d`)
-Locates the continuous baric peak $(\lambda_{\text{core}}, \phi_{\text{core}}, P_{\max})$ on a $5 \times 5$ cell window ($w=2$) around the discrete maximum $(x_0, y_0)$:
+### 3.2 Subtropical Core Detection & Subgrid Parabolic Peak
+
+`find_subtropical_center` is a literal replica of
+`find_subtropical_monthly_center` (`Anticiclon.ipynb`, cell 4, L168–227). On the
+**raw** MSLP field it masks land and every point east of `-73.0°W`, computes
+local maxima with `maximum_filter(size=7)`, nulls two border cells, and picks
+the highest candidate inside `CORE_DOMAIN`. If there is no candidate it uses the
+documented fallback `[-38°, -22°] × [-115°, -75°]`. In the 5×5 fit window, land
+cells are filled with `P_max_local - 5.0 hPa`.
+
+`fit_quadratic_2d` then locates the continuous baric peak
+$(\lambda_{\text{core}}, \phi_{\text{core}}, P_{\max})$ around the discrete
+maximum $(x_0, y_0)$:
 $$P(x, y) = a x^2 + b y^2 + c x y + d x + e y + f$$
 Solving the linear least-squares system via OLS:
 $$H = \begin{pmatrix} 2a & c \\ c & 2b \end{pmatrix}, \quad \nabla P = \begin{pmatrix} d \\ e \end{pmatrix} = \mathbf{0} \implies \begin{pmatrix} x^* \\ y^* \end{pmatrix} = H^{-1} \begin{pmatrix} -d \\ -e \end{pmatrix}$$
 **Strict Physical Constraints:**
+- At least 9 valid points in the pipeline flow (`min_valid=9`); the notebook replica of the core uses `min_valid=6` and `round_output=False`.
 - $a < 0$, $b < 0$ and $\det(H) = 4ab - c^2 > 10^{-4}$ (negative-definite Hessian for a true local maximum).
 - $|x^*| \le 0.35^\circ$ and $|y^*| \le 0.35^\circ$ (subgrid displacement must not exceed grid cell boundary).
 - $|P(x^*, y^*) - P_{\text{disc}}| < 3.0\text{ hPa}$ (reject non-physical divergences).
@@ -146,17 +172,22 @@ $$H = \begin{pmatrix} 2a & c \\ c & 2b \end{pmatrix}, \quad \nabla P = \begin{pm
 $$dA(\phi) = R_{\oplus}^2 \cdot \cos(\phi) \cdot \Delta\phi \cdot \Delta\lambda \quad [\text{km}^2]$$
 
 ### 3.4 Thermodynamic Dome Metrics: Area, Integrated Mass & Effective Height
+All three are computed on the **raw** MSLP field and the ocean mask with
+`east_cap=None` (no artificial `-70.5°W` cutoff).
 - **Areal Coverage ($A_{1020}$):**
   $$A_{1020} = \sum_{\substack{i,j \in \text{Ocean} \\ P_{i,j} \ge 1020}} dA_{i,j} \times 10^{-6} \quad [\text{M km}^2]$$
 - **Integrated Mass / Baric Volume ($I_{\text{vol}}$):**
-  $$I_{\text{vol}} = \sum_{\substack{i,j \in \text{Ocean} \\ P_{i,j} \ge P_{\text{base}}}} (P_{i,j} - P_{\text{base}}) \cdot dA_{i,j} \times 10^{-6} \quad [\text{hPa}\cdot\text{M km}^2]$$
-  *Adaptive Singularity Rule:* $P_{\text{base}} = 1020.0\text{ hPa}$ when $P_{\max} \ge 1020.0$; if $P_{\max} < 1020.0$ (May seasonal minimum), $P_{\text{base}} = P_{\max} - 4.0\text{ hPa}$ to prevent division by zero ($0/0 \to \text{NaN}$).
+  $$I_{\text{vol}} = \sum_{\substack{i,j \in \text{Ocean} \\ P_{i,j} \ge 1020.0}} (P_{i,j} - 1020.0) \cdot dA_{i,j} \times 10^{-6} \quad [\text{hPa}\cdot\text{M km}^2]$$
+  *Fixed threshold rule (v6.0):* `I_vol` always uses `P_base = 1020.0 hPa`, even in the May seasonal minimum (then `A_1020 = I_vol = 0`).
 - **Effective Thickness ($\bar{H}$):**
   $$\bar{H} = \frac{I_{\text{vol}}}{A_{1020}} \quad [\text{hPa}]$$
 
 ### 3.5 Adaptive Baric Centroid
-Center of mass of the oceanic atmospheric dome:
+Center of mass of the oceanic atmospheric dome, computed on the **raw** field
+with the additional coastal limit `lon <= -72.0°W` (notebook replica):
 $$\phi_{\text{cent}} = \frac{\sum W_{i,j} \cdot \phi_i}{\sum W_{i,j}}, \quad \lambda_{\text{cent}} = \frac{\sum W_{i,j} \cdot \lambda_j}{\sum W_{i,j}}, \quad \text{where } W_{i,j} = \max(0, P_{i,j} - P_{\text{base}}) \cdot dA_{i,j}$$
+The adaptive centroid threshold `P_base = 1020.0 hPa` when `P_max >= 1020.0`,
+otherwise `P_base = P_max - 4.0 hPa` (May minimum) to avoid division by zero.
 
 ### 3.6 Geodesic Decoupling Vector & Nautical Azimuth
 Connecting Core $(\phi_1, \lambda_1)$ to Centroid $(\phi_2, \lambda_2)$:
@@ -168,9 +199,17 @@ Connecting Core $(\phi_1, \lambda_1)$ to Centroid $(\phi_2, \lambda_2)$:
   - $D_{nc} \ge 300\text{ km}$ and $\theta \in [30^\circ, 120^\circ]$: Coastal Ridge / Compresión (accelerated southerly coastal wind jets).
   - $D_{nc} \ge 300\text{ km}$ and $\theta \in [120^\circ, 210^\circ]$: Patagonian Blocking / Migración Austral (poleward high pressure invasion into fjords).
 
-### 3.7 Normalized Ocean Convolution (Wall Effect Suppression)
+### 3.7 Normalized Ocean Convolution (Visual Layer Only)
 $$P_{\text{smooth}} = \frac{G_\sigma * (P \cdot M)}{G_\sigma * M}$$
-Where $M$ is the boolean ocean mask ($1$ in Pacific ocean, $0$ on land or east of $-70.5^\circ\text{W}$). Prevents Andean orographic high pressures from leaking into coastal waters.
+Where $M$ is the boolean ocean mask ($1$ in Pacific ocean, $0$ on land or east
+of $-70.5^\circ\text{W}$ for the **visual layer**). Prevents Andean orographic
+high pressures from leaking into coastal waters.
+
+**v6.0 rule:** this convolution is a display layer only. No scientific metric
+(`P_max`, `A_1020`, `I_vol`, `H_eff`, centroid, `p_patagonia`) is computed on
+`P_smooth`. Scientific masks call `generate_ocean_mask_10m(..., east_cap=None)`;
+the centroid adds `lon <= -72.0°W`. Do **not** regenerate the existing
+`web/data/grids/**` files: they already contain real smoothed display fields.
 
 ---
 
@@ -181,11 +220,13 @@ dashboard-anticiclon-pacifico/
 ├── pipeline/
 │   ├── paths.py                     # Centralized PROJECT_ROOT and resolve_project_path()
 │   ├── file_utils.py                # is_nonempty_file(), temp_path_for() atomic utilities
-│   ├── spatial_geometry.py          # Natural Earth 10m shapefile, dA matrix, normalized convolution
-│   ├── calculate_aps_metrics.py     # Main engine V5.3 (Subgrid peak, Dynamic Pair, WMO climatology)
+│   ├── spatial_geometry.py          # Natural Earth 10m mask (east_cap), dA matrix, visual convolution
+│   ├── aps_metrics.py               # V6.0 engine: core band, raw-field metrics, version seal
+│   ├── calculate_aps_metrics.py     # Annual+monthly NetCDF cache, payload and WMO climatology
+│   ├── compute_climatology.py       # Field-monthly WMO climatology (--method field) + DOY interpolation
 │   ├── download_era5.py             # Copernicus CDS API automated NetCDF downloader
 │   ├── download_gfs_forecast.py     # NOAA GFS NOMADS 7-day forecast downloader (GRIB2)
-│   ├── download_ncep_reanalysis.py  # NOAA PSL NCEP/NCAR Reanalysis 1 downloader
+│   ├── download_ncep_reanalysis.py  # LEGACY QUARANTINE: not in cron or payload
 │   └── requirements.txt             # Python scientific dependencies
 ├── web/
 │   ├── index.html                   # Dashboard UI (5 KPI cards, Leaflet maps, Plotly charts)
@@ -200,9 +241,10 @@ dashboard-anticiclon-pacifico/
 │       ├── era5_daily_aps_metrics.csv # Daily metrics archive
 │       └── aps_multimodel_metrics_lofa.csv # Multimodel dataset for researcher download
 ├── tests/
-│   └── test_aps_physics.py          # Geophysical unit tests (6 rigorous physics checks)
+│   ├── test_aps_physics.py          # Geophysical unit tests (physics checks)
+│   └── test_core_band_v6.py         # Core band, raw-field, versioning, field climatology
 ├── docs/
-│   └── METODOLOGIA.md               # Scientific reference documentation
+│   └── METODOLOGIA.md               # Scientific reference documentation (V6.0)
 └── README.md                        # Quickstart, citations, and reproducibility guide
 ```
 
@@ -223,10 +265,21 @@ dashboard-anticiclon-pacifico/
 ### 5.2 `web/data/latest_aps_data.json` Schema
 ```json
 {
-  "metadata": { "project": "...", "institution": "LOFA - UACh", "version": "5.3", ... },
+  "metadata": {
+    "project": "...",
+    "institution": "LOFA - UACh",
+    "version": "6.0",
+    "algorithm_version": "v6.0_notebook_band",
+    "climatology_method": "field_monthly",
+    "metric_field": "raw_mslp_not_smoothed",
+    "display_domain": {"lat_north": -10.0, "lat_south": -56.0,
+                       "lon_west": -130.0, "lon_east": -70.0},
+    "core_band": {"lat_north": -21.0, "lat_south": -40.0,
+                  "lon_west": -118.0, "lon_east": -74.0, "east_limit": -73.0}
+  },
   "models": {
     "ERA5 Reanálisis": {
-      "id": "era5_reanalisis",
+      "id": "era5_reanalysis",
       "dates": ["YYYY-MM-DD", ...],
       "p_max_fit": [1026.5, ...],
       "lat_core": [-33.5, ...],
@@ -254,6 +307,12 @@ registrado en `web/data/grids/manifest.json` y cargado de forma diferida por
 `pipeline/export_historical_grids.py`: publica un documento por día real del
 NetCDF, sin interpolar ni sintetizar fechas ausentes.
 
+**Version seal:** `data/processed/era5_daily_aps_metrics.csv` and
+`data/processed/gfs_forecast_history.csv` carry an `algorithm_version` column.
+`build_dashboard.py` and `update_era5_monthly.py` reject caches without the
+current `ALGORITHM_VERSION`; `validation_metrics.load_gfs_history` discards
+legacy rows. Never publish a payload built from mixed versions.
+
 ---
 
 ## 6. Known Gotchas & Critical Traps
@@ -266,6 +325,12 @@ NetCDF, sin interpolar ni sintetizar fechas ausentes.
    To preserve instantaneous web loading (< 2 MB total bundle), the payload transmits no 2D grid: each real field is lazy-loaded from `web/data/grids/<model_id>/<fecha>.json`. `maps.js` only draws isobars when `model_id` and `date` match exactly; otherwise it shows `Campo 2D no disponible para esta fecha/modelo`. Never restore the old parametric Gaussian field: that would violate directive 2.3. Run `pipeline/export_historical_grids.py` to publish real daily fields from the local NetCDFs.
 4. **Test Skipping Warning:**  
    `test_aps_physics.py` skips `test_coastal_zero_land_centers` if `web/data/aps_multimodel_metrics_lofa.csv` is missing. Ensure the pipeline has produced the CSV before declaring a 100% test pass.
+5. **Truncated Annual NetCDF + Monthly Override:**  
+   The annual `era5_mslp_pacifico_2026.nc` ends on 2026-11-10 while the payload can reach 2026-11-30. Always include `era5_mslp_pacifico_AAAA_MM.nc` monthly files; `calculate_aps_metrics.py` deduplicates by date and lets the monthly file prevail. Never run `--recompute-all` without first checking that the last month is available locally.
+6. **Algorithm Version Mixing:**  
+   A cache without `algorithm_version = "v6.0_notebook_band"` (or with mixed values) must be invalidated and recomputed. Do not manually edit the version column to skip reprocessing.
+7. **NCEP Quarantine:**  
+   `download_ncep_reanalysis.py` is legacy. It must not be added to GitHub Actions, the daily payload or the multimodel CSVs. Its output would mix an older physics with the versioned ERA5/GFS series.
 
 ---
 
@@ -274,18 +339,29 @@ NetCDF, sin interpolar ni sintetizar fechas ausentes.
 Before submitting or committing any change, run this verification sequence:
 
 ```bash
-# 1. Run geophysical physics unit tests (MUST pass 6/6 tests)
+# 1. Run all unit tests (physics + core band + contracts)
 ./venv/bin/python -m unittest discover -s tests -v
 
-# 2. Test pipeline metric calculations
-./venv/bin/python pipeline/calculate_aps_metrics.py --start-year 1994 --end-year 1994
+# 2. Regenerate metrics from annual + monthly NetCDF with the versioned engine
+./venv/bin/python pipeline/calculate_aps_metrics.py --start-year 1940 --end-year 2026 --recompute-all --active-start-year 1993 --active-end-year 2026
 
-# 3. Verify CLI interfaces and help flags
+# 3. Regenerate the field-monthly WMO climatology and its ROI grid
+./venv/bin/python pipeline/compute_climatology.py --method field --input-dir data/raw/mean_sea_level_pressure --start-year 1994 --end-year 2023
+./venv/bin/python pipeline/export_climatology_grid.py
+
+# 4. Rebuild the web payload from the versioned cache
+./venv/bin/python pipeline/build_dashboard.py --from-cache --active-start-year 1993 --active-end-year 2026
+
+# 5. Refresh the versioned GFS history and its verification
+./venv/bin/python pipeline/download_gfs_forecast.py --archive --strict
+./venv/bin/python pipeline/verify_gfs_forecast.py
+
+# 6. Verify CLI interfaces and help flags
 ./venv/bin/python pipeline/download_era5.py --help
 ./venv/bin/python pipeline/download_gfs_forecast.py --help
 ./venv/bin/python pipeline/download_ncep_reanalysis.py --help
 
-# 4. Preview static web client locally
+# 7. Preview static web client locally
 python3 -m http.server 8000 --directory web
 # Open: http://localhost:8000
 ```

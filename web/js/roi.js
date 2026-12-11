@@ -4,7 +4,7 @@
  * - Geometría: ajuste de la selección a la rejilla real del día.
  * - Estadísticos del domo: media cos-ponderada, cobertura >=1020 hPa, rango,
  *   gradiente horizontal y anomalía frente a la Normal OMM 1994-2023.
- * - Panel de resultados y persistencia en location.hash + localStorage.
+ * - Panel de resultados y persistencia en ?roi= (query) + localStorage.
  * Sin dependencias externas. Funciones puras en la parte superior.
  * Laboratorio de Oceanografía Física (LOFA) - UACh.
  */
@@ -271,13 +271,19 @@ class RoiPanel {
   }
 
   parseHash() {
-    const match = window.location.hash.match(/roi=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-    if (!match) return null;
+    // Nombre conservado por compatibilidad: hoy lee ?roi= y, si no existe,
+    // el hash heredado "#roi=". La lógica vive en ApsUrlState.
+    const state = (typeof ApsUrlState !== 'undefined')
+      ? ApsUrlState.read(window.location.href)
+      : null;
+    if (!state || !state.roi) return null;
+    const parts = state.roi.split(',').map(Number);
+    if (parts.length !== 4 || !parts.every(Number.isFinite)) return null;
     const bounds = {
-      south: Number(match[1]),
-      west: Number(match[2]),
-      north: Number(match[3]),
-      east: Number(match[4])
+      south: parts[0],
+      west: parts[1],
+      north: parts[2],
+      east: parts[3]
     };
     return this.isValid(bounds) ? bounds : null;
   }
@@ -304,15 +310,15 @@ class RoiPanel {
 
   persist(bounds) {
     try {
-      if (bounds) {
-        window.localStorage.setItem('apsRoiBounds', JSON.stringify(bounds));
-        const hash = `#roi=${bounds.south.toFixed(2)},${bounds.west.toFixed(2)},` +
-          `${bounds.north.toFixed(2)},${bounds.east.toFixed(2)}`;
-        window.history.replaceState(null, '', hash);
-      } else {
-        window.localStorage.removeItem('apsRoiBounds');
-        window.history.replaceState(null, '', window.location.pathname);
-      }
+      const value = bounds
+        ? `${bounds.south.toFixed(2)},${bounds.west.toFixed(2)},` +
+          `${bounds.north.toFixed(2)},${bounds.east.toFixed(2)}`
+        : null;
+      if (bounds) window.localStorage.setItem('apsRoiBounds', JSON.stringify(bounds));
+      else window.localStorage.removeItem('apsRoiBounds');
+      // Escribe ?roi= preservando ?fecha= y eliminando el hash heredado.
+      const next = ApsUrlState.write(window.location.href, { roi: value });
+      window.history.replaceState(null, '', next);
     } catch (_error) {
       // Navegación privada: la selección vive solo en memoria.
     }
@@ -439,9 +445,7 @@ class RoiPanel {
     if (this.dom.reset) this.dom.reset.disabled = false;
     const km = stats.resolutionKm ? Math.round(stats.resolutionKm) : null;
     const step = stats.stepDeg ? stats.stepDeg.toFixed(2) : '--';
-    const gfsNote = modelId === 'noaa_gfs_forecast'
-      ? ' · cobertura limitada del pronóstico GFS'
-      : '';
+    const gfsNote = '';
     if (this.dom.footnote) {
       this.dom.footnote.textContent =
         `${stats.nCells} celdas · paso ${step}°` +

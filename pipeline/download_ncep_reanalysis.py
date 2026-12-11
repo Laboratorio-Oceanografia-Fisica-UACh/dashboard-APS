@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-download_ncep_reanalysis.py
-Descargador automatizado de datos de Presión al Nivel del Mar (SLP) del reanálisis histórico
-NCEP/NCAR Reanalysis 1 (NOAA PSL / NCEP).
-Acceso público directo sin necesidad de credenciales ni API keys.
+download_ncep_reanalysis.py — MÓDULO LEGADO EN CUARENTENA (NO OPERATIVO)
+Descargador de Presión al Nivel del Mar (SLP) del reanálisis histórico
+NCEP/NCAR Reanalysis 1 (NOAA PSL / NCEP), conservado solo como referencia.
+
 Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)
 Licencia: GNU AGPLv3
 
-Versión 4.0:
-- Alineado con la ventana subtropical de subsidencia del APS (-20°S a -42°S).
-- Máscara oceánica estricta para evitar cualquier punto sobre la cordillera o la Patagonia.
+Estado: CUARENTENA. Este módulo NO forma parte del payload web, no se ejecuta
+en GitHub Actions y no se integra al motor V6.0 (`pipeline/aps_metrics.py`).
+Su física pertenece a una versión anterior y no debe mezclarse con las series
+ERA5/GFS versionadas. Si se reactiva, deberá migrarse al motor común y sellarse
+con ``ALGORITHM_VERSION``.
 """
 
 import os

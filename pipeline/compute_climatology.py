@@ -5,7 +5,7 @@ Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh
 Licencia: GNU AGPLv3
 
 Genera data/processed/wmo_climatology_1994_2023.json con las medias mensuales
-de todas las métricas V5.3. El acimut se promedia de forma circular y cada
+de todas las métricas V6.0. El acimut se promedia de forma circular y cada
 variable se valida contra rangos físicos antes de publicarse.
 """
 
@@ -24,13 +24,24 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from pipeline.aps_metrics import (
+    ALGORITHM_VERSION,
+    CENTROID_EAST_LIMIT,
     TRACK_LAT_NORTH,
     TRACK_LAT_SOUTH,
     TRACK_LON_EAST,
     TRACK_LON_WEST,
+    compute_decoupling_vector,
+    compute_morphology_and_mass_metrics,
+    compute_patagonia_box_pressure,
+    find_subtropical_center,
 )
 from pipeline.file_utils import atomic_json_dump
 from pipeline.paths import resolve_project_path
+from pipeline.spatial_geometry import (
+    compute_cell_areas_km2,
+    download_and_load_natural_earth_10m,
+    generate_ocean_mask_10m,
+)
 
 DEFAULT_START_YEAR = 1994
 DEFAULT_END_YEAR = 2023
@@ -137,7 +148,9 @@ def compute_monthly_climatology(df, start_year=DEFAULT_START_YEAR,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "source_columns": CLIMATOLOGY_COLUMNS,
         "circular_azimuth": True,
-        "version": "5.3",
+        "version": "6.0",
+        "algorithm_version": ALGORITHM_VERSION,
+        "climatology_method": "daily_mean",
         "domain_version": "extendido_v54",
         "domain": {
             "lat_north": TRACK_LAT_NORTH,
@@ -147,6 +160,180 @@ def compute_monthly_climatology(df, start_year=DEFAULT_START_YEAR,
         },
     }
     return monthly
+
+
+def build_field_climatology_document(monthly_fields, lats, lons, start_year,
+                                     end_year):
+    """
+    Calcula las métricas del APS sobre los campos medios mensuales crudos.
+
+    ``monthly_fields`` es un diccionario ``{mes: [campo_2D_por_año, ...]}``.
+    Primero se promedia equiponderadamente cada mes entre años y después se
+    aplican ``find_subtropical_center``, A_1020, I_vol, H_eff y centroide sobre
+    ese campo medio, igual que ``Anticiclon.ipynb`` (celda 8).
+    """
+    lats = np.asarray(lats, dtype=float)
+    lons = np.asarray(lons, dtype=float)
+    cell_areas = compute_cell_areas_km2(lats, lons)
+    land_union = download_and_load_natural_earth_10m()
+
+    # Máscaras científicas: sin tope -70.5 (AGENTS/notebook) y centroide <= -72.
+    metric_mask = generate_ocean_mask_10m(
+        lats, lons, land_union, east_cap=None
+    )
+    lon_grid, _ = np.meshgrid(lons, lats)
+    centroid_mask = metric_mask & (lon_grid <= CENTROID_EAST_LIMIT)
+
+    monthly = {"months": list(range(1, 13))}
+    values_by_key = {key: [] for key in CLIMATOLOGY_COLUMNS}
+
+    for month in monthly["months"]:
+        fields = monthly_fields.get(month, [])
+        fields = [np.asarray(f, dtype=float) for f in fields if f is not None]
+        if not fields:
+            raise ValueError(
+                f"No hay campos mensuales para el mes {month} entre "
+                f"{start_year} y {end_year}."
+            )
+        if len(fields) != int(end_year) - int(start_year) + 1:
+            raise ValueError(
+                f"El mes {month} tiene {len(fields)} años de campo; se "
+                f"esperaban {int(end_year) - int(start_year) + 1}."
+            )
+        field_mean = np.nanmean(np.stack(fields, axis=0), axis=0)
+
+        lat_core, lon_core, p_max, _ = find_subtropical_center(
+            field_mean, lats, lons, metric_mask
+        )
+        a_1020, i_vol, h_eff, lat_cent, lon_cent = (
+            compute_morphology_and_mass_metrics(
+                field_mean, lats, lons, cell_areas, metric_mask, p_max,
+                land_union=land_union, lat_core=lat_core, lon_core=lon_core,
+                centroid_mask=centroid_mask, metric_mask=metric_mask,
+            )
+        )
+        dist_km, azimuth = compute_decoupling_vector(
+            lat_core, lon_core, lat_cent, lon_cent
+        )
+        p_pat = compute_patagonia_box_pressure(field_mean, lats, lons)
+
+        row_values = {
+            "p_max": p_max,
+            "lat_core": lat_core,
+            "lon_core": lon_core,
+            "lat_centroid": lat_cent,
+            "lon_centroid": lon_cent,
+            "area_1020": a_1020,
+            "vol_integral": i_vol,
+            "h_eff": h_eff,
+            "dist_decoupling_km": dist_km,
+            "azimuth_deg": azimuth,
+            "p_patagonia": p_pat,
+        }
+        for output_key in CLIMATOLOGY_COLUMNS:
+            value = row_values[output_key]
+            if value is None or not np.isfinite(value):
+                values_by_key[output_key].append(None)
+            else:
+                values_by_key[output_key].append(round(float(value), 4))
+
+    for output_key, values in values_by_key.items():
+        _validate_physical_range(output_key, values)
+        monthly[output_key] = values
+
+    monthly["metadata"] = {
+        "source": "NetCDF ERA5 crudos (campos medios mensuales)",
+        "institution": "Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)",
+        "period": f"{start_year}-01-01/{end_year}-12-31",
+        "start_year": int(start_year),
+        "end_year": int(end_year),
+        "n_days": int(
+            (
+                datetime.date(int(end_year), 12, 31)
+                - datetime.date(int(start_year), 1, 1)
+            ).days + 1
+        ),
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "source_columns": CLIMATOLOGY_COLUMNS,
+        "circular_azimuth": True,
+        "version": "6.0",
+        "algorithm_version": ALGORITHM_VERSION,
+        "climatology_method": "field_monthly",
+        "metric_field": "raw_mslp_not_smoothed",
+        "domain_version": "extendido_v54",
+        "domain": {
+            "lat_north": TRACK_LAT_NORTH,
+            "lat_south": TRACK_LAT_SOUTH,
+            "lon_west": TRACK_LON_WEST,
+            "lon_east": TRACK_LON_EAST,
+        },
+    }
+    return monthly
+
+
+def discover_period_netcdf(input_dir, start_year=DEFAULT_START_YEAR,
+                           end_year=DEFAULT_END_YEAR):
+    """
+    Lista los NetCDF anuales del período climatológico, ordenados por año.
+    """
+    import glob
+    import os
+    import re
+
+    pattern = os.path.join(input_dir, "era5_mslp_pacifico_*.nc")
+    annual = re.compile(r"^era5_mslp_pacifico_(\d{4})\.nc$")
+    files = []
+    for path in sorted(glob.glob(pattern)):
+        match = annual.fullmatch(os.path.basename(path))
+        if not match:
+            continue
+        year = int(match.group(1))
+        if start_year <= year <= end_year:
+            files.append((year, path))
+    return [path for _, path in sorted(files)]
+
+
+def compute_field_monthly_climatology(input_dir, start_year=DEFAULT_START_YEAR,
+                                      end_year=DEFAULT_END_YEAR):
+    """
+    Agrupa los NetCDF crudos 1994-2023 en medias mensuales por año y calcula
+    las métricas sobre el campo medio mensual equiponderado entre años.
+    """
+    import xarray as xr
+
+    files = discover_period_netcdf(input_dir, start_year, end_year)
+    if not files:
+        raise FileNotFoundError(
+            f"No hay NetCDF anuales entre {start_year} y {end_year} en {input_dir}."
+        )
+
+    monthly_fields = {month: [] for month in range(1, 13)}
+    lats = None
+    lons = None
+
+    for path in files:
+        with xr.open_dataset(path) as ds:
+            dim = "valid_time" if "valid_time" in ds.dims else "time"
+            sub = ds["msl"].sel(
+                latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH),
+                longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST),
+            )
+            if lats is None:
+                lats = sub["latitude"].values
+                lons = sub["longitude"].values
+            monthly = (sub / 100.0).resample({dim: "1MS"}).mean(dim=dim).compute()
+            for timestamp in monthly[dim].values:
+                fecha = pd.Timestamp(timestamp)
+                if not (start_year <= fecha.year <= end_year):
+                    continue
+                field = monthly.sel({dim: timestamp}).values
+                if not np.any(np.isfinite(field)):
+                    continue
+                monthly_fields[fecha.month].append(np.asarray(field, dtype=float))
+
+    return build_field_climatology_document(
+        monthly_fields, lats, lons, start_year, end_year
+    )
 
 
 def _validate_physical_range(key, values):
@@ -191,6 +378,19 @@ def load_wmo_climatology(path=None):
         )
     if len(climatology["months"]) != 12:
         raise ValueError(f"La climatología de {path} no contiene 12 meses.")
+
+    metadata = climatology.get("metadata") or {}
+    stored_version = metadata.get("algorithm_version")
+    if stored_version is None:
+        print(
+            f"[AVISO] La climatología de {path} no declara algorithm_version. "
+            "Regenérala con --method field para sellar la versión vigente."
+        )
+    elif stored_version != ALGORITHM_VERSION:
+        print(
+            f"[AVISO] La climatología de {path} pertenece a {stored_version}; "
+            f"la versión vigente es {ALGORITHM_VERSION}."
+        )
 
     _validate_climatology_domain(climatology, path)
 
@@ -239,8 +439,11 @@ def _validate_climatology_domain(climatology, path):
 
 def generate_doy_climatology_series(dates_list, climatology=None):
     """
+    Interpolación estacional de las medias mensuales OMM 1994-2023.
+
     Genera interpoladores continuos por día del año (DOY) a partir de la
-    climatología mensual OMM 1994-2023 cargada desde su JSON canónico.
+    climatología mensual cargada desde su JSON canónico. No promedia métricas
+    diarias: interpola las 12 medias mensuales calculadas sobre campos crudos.
 
     El acimut se interpola de forma circular sobre sus componentes seno/coseno
     para evitar discontinuidades entre 359° y 0°.
@@ -286,11 +489,22 @@ def generate_doy_climatology_series(dates_list, climatology=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Calcula la Climatología Normal OMM 1994-2023 desde el caché ERA5."
+        description=(
+            "Calcula la Climatología Normal OMM 1994-2023. Por defecto usa el "
+            "método 'field': promedia campos mensuales crudos y calcula las "
+            "métricas sobre cada campo medio mensual."
+        )
     )
+    parser.add_argument(
+        "--method", choices=("field", "daily"), default="field",
+        help="'field' (norma V6, campos crudos mensuales) o 'daily' (legado).",
+    )
+    parser.add_argument("--input-dir", type=str,
+                        default="data/raw/mean_sea_level_pressure",
+                        help="Directorio con los NetCDF ERA5 para --method field.")
     parser.add_argument("--cache-csv", type=str,
                         default="data/processed/era5_daily_aps_metrics.csv",
-                        help="Caché diario ERA5 de entrada.")
+                        help="Caché diario ERA5 de entrada para --method daily.")
     parser.add_argument("--output", type=str, default=DEFAULT_OUTPUT,
                         help="Ruta del JSON climatológico de salida.")
     parser.add_argument("--start-year", type=int, default=DEFAULT_START_YEAR,
@@ -299,19 +513,28 @@ def main():
                         help="Último año del período climatológico (por defecto 2023).")
     args = parser.parse_args()
 
-    cache_path = resolve_project_path(args.cache_csv)
     output_path = resolve_project_path(args.output)
 
-    if not cache_path.exists():
-        print(f"[ERROR] No se encontró el caché ERA5 en {cache_path}.")
-        sys.exit(1)
+    if args.method == "field":
+        input_dir = resolve_project_path(args.input_dir)
+        climatology = compute_field_monthly_climatology(
+            input_dir, args.start_year, args.end_year
+        )
+    else:
+        cache_path = resolve_project_path(args.cache_csv)
+        if not cache_path.exists():
+            print(f"[ERROR] No se encontró el caché ERA5 en {cache_path}.")
+            sys.exit(1)
+        df = pd.read_csv(cache_path)
+        climatology = compute_monthly_climatology(
+            df, args.start_year, args.end_year
+        )
 
-    df = pd.read_csv(cache_path)
-    climatology = compute_monthly_climatology(df, args.start_year, args.end_year)
     atomic_json_dump(climatology, output_path, indent=2, ensure_ascii=False)
 
     print(
-        f"✅ [CLIMATOLOGÍA] Normal OMM {args.start_year}-{args.end_year} "
+        f"✅ [CLIMATOLOGÍA {args.method}] Normal OMM "
+        f"{args.start_year}-{args.end_year} "
         f"({climatology['metadata']['n_days']} días) guardada en {output_path}"
     )
 

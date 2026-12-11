@@ -188,17 +188,21 @@ class TestGridContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_grid_document(bad_date)
 
-    def test_calculate_aps_metrics_ignores_monthly_nc(self):
-        """El pipeline debe parsear años con regex estricta de 4 dígitos,
-        jamás con int() sobre el nombre de archivo."""
+    def test_calculate_aps_metrics_processes_monthly_nc(self):
+        """El pipeline debe incluir NetCDF mensuales y deduplicar por fecha."""
         src = (BASE_DIR / "pipeline" / "calculate_aps_metrics.py").read_text(encoding="utf-8")
 
         # Patrón ingenuo prohibido: int(...replace("era5_mslp_pacifico_", ""))
         self.assertNotIn('replace("era5_mslp_pacifico_", "")', src)
         self.assertNotIn("replace('era5_mslp_pacifico_', '')", src)
 
-        # Regex estricta de 4 dígitos obligatoria
+        # Regex anual y mensual obligatorias.
         self.assertIn(r"era5_mslp_pacifico_(\d{4})\.nc", src)
+        self.assertIn(r"era5_mslp_pacifico_(\d{4})_(\d{2})\.nc", src)
+
+        # El mensual debe prevalecer al deduplicar por fecha.
+        self.assertIn("monthly_years", src)
+        self.assertIn("_cache_has_current_version", src)
 
     def test_frontend_has_no_wrong_plan_or_null_crash(self):
         """El cliente no debe contener restos del plan incorrecto ni accesos a

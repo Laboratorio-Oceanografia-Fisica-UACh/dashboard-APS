@@ -25,24 +25,24 @@ El **Anticiclón del Pacífico Sur (APS)** es el principal modulador de la varia
 Este proyecto es una plataforma web científica de **código abierto y acceso público**, desarrollada por el **Laboratorio de Oceanografía Física (LOFA)** del *Instituto de Ciencias Marinas y Limnológicas* de la **Universidad Austral de Chile (UACh)**. 
 
 ### Objetivos:
-1. **Monitoreo Continuo e Histórico:** Visualizar la posición (latitud, longitud) e intensidad (PSA en hPa) del núcleo del APS sobre el registro observacional (1940 a la fecha).
-2. **Comparación Multimodelo y Pronóstico Operativo:** Contrastar de forma interactiva observaciones de reanálisis (ERA5, NCEP/NCAR), ciclos climatológicos de referencia histórica, respuestas compuestas frente al fenómeno ENOS (Fase El Niño y Fase La Niña), y pronósticos numéricos operativos globales a 7 días (NOAA GFS).
+1. **Monitoreo Continuo e Histórico:** Visualizar la posición (latitud, longitud) e intensidad (PSA en hPa) del núcleo del APS sobre el archivo ERA5 (1940+) y la ventana operativa publicada en la web (1993–2026).
+2. **Comparación Multimodelo y Pronóstico Operativo:** Contrastar de forma interactiva el reanálisis ERA5, la climatología de referencia histórica y los pronósticos numéricos operativos globales a 7 días (NOAA GFS). El reanálisis NCEP/NCAR queda como módulo legado en cuarentena y no se mezcla con las series versionadas.
 3. **Validación Estadística Inter-Modelo (Skill Scores):** Evaluar cuantitativamente la precisión de los modelos frente a las observaciones de referencia mediante métricas estandarizadas en oceanografía física (RMSE, BIAS, Correlación de Pearson $r$, distancia espacial y el índice de Willmott $d$).
 4. **Análisis de Anomalías y Bloqueos:** Identificar desplazamientos o intensificaciones anómalas respecto al ciclo anual climatológico medio, detectando patrones de bloqueo atmosférico y condiciones asociadas a olas de calor marinas (*Marine Heatwaves*).
 5. **Ciencia Abierta y Reproducible:** Código 100% auditable y datasets consolidados disponibles para descarga directa en formatos estándar abiertos (CSV y JSON).
 
 ---
 
-## 📊 Módulos del Dashboard V5.3
+## 📊 Módulos del Dashboard V6.0
 
 - **🗺️ Cartografía Sinóptica e Isobaras Dinámicas (Marching Squares 2D):**  
-  Mosaicos cartográficos de alta definición con visualización del **Par Dinámico**: **Núcleo Continuo Submalla (+)** en dorado y **Centroide de Masa (◇)** en cyan eléctrico, unidos por el vector geodésico de desacople. Trazo destacado de la **Isóbara Crítica de 1020 hPa** y polígono delimitador de la **Caja Norpatagonia** ($[-45^\circ\text{S}, -41^\circ\text{S}] \times [-78^\circ\text{W}, -72^\circ\text{W}]$).
+  Mosaicos cartográficos de alta definición con visualización del **Par Dinámico**: **Núcleo Continuo Submalla (+)** en dorado y **Centroide de Masa (◇)** en cyan eléctrico, unidos por el vector geodésico de desacople. Trazo destacado de la **Isóbara Crítica de 1020 hPa** y herramienta **▣ Área** para delimitar un área de monitoreo (ROI) visual/exploratoria sobre la rejilla real publicada.
 
 - **🌀 Diagrama de Fase Espacial 2D (Longitud vs. Latitud):**  
-  Espacio de fase cinemático interactivo (Plotly.js) que mapea la trayectoria del Núcleo y del Centroide clasificando el estado atmosférico en 4 cuadrantes sinópticos: *Retracción Oceánica*, *Cuña Costera (Chile Central)*, *Bloqueo Patagónico Austral* y *Simetría Estival Típica*.
+  Espacio de fase cinemático interactivo (Plotly.js) que mapea la trayectoria del Núcleo y del Centroide con etiquetas de referencia para cuatro configuraciones sinópticas: *Retracción Oceánica*, *Cuña Costera (Chile Central)*, *Bloqueo Patagónico Austral* y *Simetría Estival Típica*. La clasificación formal se realiza con el vector $D_{nc}/\theta$; las etiquetas del gráfico son orientativas.
 
 - **📈 Series Temporales Multimodelo (Plotly.js):**  
-  5 paneles sincronizados que cubren: 1) Intensidad central $P_{\max}$ y espesor efectivo $\bar{H}$, 2) Cinemática latitudinal y longitudinal del par dinámico, 3) Extensión areal $A_{1020}$ y masa barométrica $I_{\text{vol}}$, 4) Desacople geodésico $D_{nc}$ y presión media en Norpatagonia.
+  5 paneles sincronizados que cubren: 1) Intensidad central $P_{\max}$ y espesor efectivo $\bar{H}$, 2) Cinemática latitudinal y longitudinal del par dinámico, 3) Extensión areal $A_{1020}$ y masa barométrica $I_{\text{vol}}$, 4) Desacople geodésico $D_{nc}$.
 
 - **🎛️ Selector Multimodelo (Drawer Lateral):**  
   Superposición de productos observacionales y de pronóstico:
@@ -50,8 +50,17 @@ Este proyecto es una plataforma web científica de **código abierto y acceso p�
   2. *Climatología Normal OMM (1994–2023)*: Línea base estándar de 30 años de la era satelital moderna.
   3. *NOAA GFS (Pronóstico Operativo +7 Días)*: Modelo numérico sinóptico global de ecuaciones primitivas (NCEP/NOAA, ciclo 00Z).
 
+- **🧭 Dominios Separados y Campo Crudo (V6.0):**  
+  El **dominio de visualización** `[-56°, -10°] × [-130°, -70°]` gobierna descargas, rejillas, mapas, ROI y las métricas de masa. La capa visual y el ROI usan la rejilla publicada suavizada con tope efectivo en -70.5°W; las métricas de masa usan `east_cap=None`. El **núcleo subtropical** se busca solo en la banda `[-40°, -21°] × [-118°, -74°]` con límite costero en 73°W, evitando altas subpolares y la orografía andina. Todas las métricas científicas usan el **campo MSLP crudo**; el suavizado gaussiano es exclusivamente visual. La climatología OMM 1994–2023 se calcula promediando primero los campos medios mensuales crudos de cada año.
+
+- **📓 Metodología de Cálculo:**  
+  El modal ℹ️ *método* y `docs/METODOLOGIA.md` §7 reproducen la lógica del cuaderno de investigación (funciones, agregación diaria/mensual/climatológica y diferencias con el pipeline operativo), para que el usuario no necesite abrir el cuaderno original.
+
+- **🔖 Versionado de Algoritmo:**  
+  `ALGORITHM_VERSION = "v6.0_notebook_band"` se sella en el caché ERA5, el historial GFS, el payload web y la climatología. Cualquier caché sin la versión vigente se invalida y recomputa para impedir mezclas metodológicas. `download_ncep_reanalysis.py` queda en cuarentena y no se integra al payload.
+
 - **🧪 Suite de Validación y Física (`tests/test_aps_physics.py`):**  
-  Pruebas automatizadas de curvatura negativa en el Hessiano ($\det(H) > 10^{-4}$), continuidad del centroide adaptativo en el colapso estacional de mayo ($P_{\max} < 1020\text{ hPa}$), y cero penetración de centros en tierra continental mediante Natural Earth 10m.
+  Pruebas automatizadas de curvatura negativa en el Hessiano ($\det(H) > 10^{-4}$), continuidad del centroide adaptativo en el colapso estacional de mayo ($P_{\max} < 1020\text{ hPa}$), preferencia del núcleo subtropical, equivalencia numérica con el cuaderno de investigación, y cero penetración de centros en tierra continental mediante Natural Earth 10m.
 
 - **📥 Descarga de Datos Científicos:**  
   Exportación directa de la serie temporal consolidada multimodelo en CSV (`aps_multimodel_metrics_lofa.csv`) y JSON estructurado (`latest_aps_data.json`).
@@ -65,9 +74,9 @@ El proyecto opera bajo una arquitectura desacoplada basada en estándares web ab
 1. **Pipeline de Datos (`pipeline/`):**
    - Scripts en Python con librerías científicas (`xarray`, `netCDF4`, `numpy`, `scipy`, `pandas`, `shapely`, `pyshp`).
    - `spatial_geometry.py`: Máscara continental Natural Earth 10m vía Shapely 2.0+ `contains_xy`, elemento diferencial de área esférico $dA(\phi)$, y convolución normalizada marina (supresión del efecto muro).
-   - `calculate_aps_metrics.py`: Ajuste cuadrático 2D submalla (`fit_quadratic_2d`), centroide adaptativo, métricas de masa ($A_{1020}, I_{\text{vol}}, \bar{H}$), desacople geodésico ($D_{nc}, \theta$), caja Norpatagonia y climatología OMM 1994–2023.
+   - `calculate_aps_metrics.py`: Núcleo subtropical en banda 21–40°S (`find_subtropical_center`), ajuste cuadrático 2D submalla (`fit_quadratic_2d`), centroide adaptativo, métricas de masa sobre campo crudo ($A_{1020}, I_{\text{vol}}, \bar{H}$), desacople geodésico ($D_{nc}, \theta$) y climatología OMM 1994–2023 calculada sobre campos medios mensuales (`--method field`).
    - `download_era5.py`: Descarga automatizada de campos horarios de MSLP desde Copernicus CDS.
-   - `download_ncep_reanalysis.py`: Descarga y procesamiento del reanálisis histórico NCEP/NCAR (producto independiente, aún no integrado al dashboard).
+   - `download_ncep_reanalysis.py`: **Módulo legado en cuarentena**. Se conserva como referencia, pero no se ejecuta en cron, no alimenta el payload y no se mezcla con las series versionadas ERA5/GFS.
    - `download_gfs_forecast.py`: Extracción directa de pronósticos operativos a 7 días vía NOAA NOMADS.
    - `paths.py` y `file_utils.py`: Resolución de rutas desde la raíz del proyecto y escritura segura de archivos.
 2. **Frontend (`web/`):**
@@ -93,7 +102,7 @@ dashboard-anticiclon-pacifico/
 │   ├── spatial_geometry.py         # Geometría esférica, Natural Earth 10m y convolución
 │   ├── calculate_aps_metrics.py    # Submalla 2D, Par Dinámico, masa y desacople
 │   ├── download_era5.py            # Descarga de reanálisis ERA5 Copernicus
-│   ├── download_ncep_reanalysis.py # Descarga y procesamiento de NCEP/NCAR
+│   ├── download_ncep_reanalysis.py # Legado en cuarentena (no operativo)
 │   ├── download_gfs_forecast.py    # Descarga operativa de pronóstico NOAA GFS
 │   └── requirements.txt            # Dependencias científicas
 ├── tests/                          # Suite de pruebas unitarias geofísicas
@@ -105,7 +114,7 @@ dashboard-anticiclon-pacifico/
 │   ├── data/                       # Archivos JSON y CSV para el navegador y descarga
 │   └── assets/                     # Recursos gráficos y logo institucional LOFA
 ├── docs/                           # Documentación oceanográfica y metodológica
-│   └── METODOLOGIA.md              # Ecuaciones físicas del Par Dinámico y Masa V5.3
+│   └── METODOLOGIA.md              # Ecuaciones físicas del Par Dinámico y Masa V6.0
 ├── CITATION.cff                    # Metadatos estandarizados para citar este software
 ├── LICENSE                         # Licencia libre GNU AGPLv3
 └── README.md
@@ -211,20 +220,20 @@ Los scripts resuelven las rutas relativas contra la raíz del proyecto. Se puede
 # 1. Descargar ERA5 (requiere credenciales CDS)
 ./venv/bin/python pipeline/download_era5.py --years 2024
 
-# 2. Opcional: descargar y procesar NCEP/NCAR (ejemplo para años específicos)
-./venv/bin/python pipeline/download_ncep_reanalysis.py --years 2022 2023
+# 2. Calcular métricas V6.0 (anuales + mensuales, caché versionada)
+./venv/bin/python pipeline/calculate_aps_metrics.py --recompute-all
 
-# O si ya cuentas con NetCDFs descargados localmente:
-# ./venv/bin/python pipeline/download_ncep_reanalysis.py --process-only
+# 3. Climatología OMM sobre campos medios mensuales crudos y su rejilla ROI
+./venv/bin/python pipeline/compute_climatology.py --method field \
+  --input-dir data/raw/mean_sea_level_pressure --start-year 1994 --end-year 2023
+./venv/bin/python pipeline/export_climatology_grid.py
 
-# 3. Opcional: descargar el pronóstico GFS de 7 días
-./venv/bin/python pipeline/download_gfs_forecast.py
+# 4. Descargar y archivar el pronóstico GFS de 7 días
+./venv/bin/python pipeline/download_gfs_forecast.py --archive --strict
 
-# 4. Calcular métricas y actualizar el dashboard
-./venv/bin/python pipeline/calculate_aps_metrics.py
-
-# 5. Reconstruir el payload web solo desde la caché (sin leer NetCDF)
-./venv/bin/python pipeline/build_dashboard.py --from-cache --active-start-year 1993
+# 5. Reconstruir el payload web desde la caché versionada
+./venv/bin/python pipeline/build_dashboard.py --from-cache \
+  --active-start-year 1993 --active-end-year 2026
 
 # 6. Verificar el pronóstico GFS contra ERA5 por fecha exacta
 ./venv/bin/python pipeline/verify_gfs_forecast.py
@@ -236,7 +245,7 @@ En Windows, reemplaza `./venv/bin/python` por `.\venv\Scripts\python`.
 
 - **Solo ver el dashboard:** un clon limpio ya incluye los archivos procesados en `web/data/`. Basta con servir `web/`.
 - **Recalcular métricas:** necesitas los NetCDF crudos en `data/raw/mean_sea_level_pressure/`. El pipeline falla con un mensaje explícito si no encuentra datos.
-- **NCEP/NCAR:** actualmente es un producto independiente y no está integrado al dashboard ni al JSON principal.
+- **NCEP/NCAR:** módulo **legado en cuarentena**. No se ejecuta en cron, no está integrado al dashboard ni al JSON principal y su física no se mezcla con las series versionadas ERA5/GFS.
 - **GFS:** requiere `cfgrib` y `eccodes`; si faltan, el script lo informa antes de consultar NOAA.
 
 ### 8. Servidor de prueba local

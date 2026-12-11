@@ -25,7 +25,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import pandas as pd
 
+from pipeline.aps_metrics import ALGORITHM_VERSION
 from pipeline.calculate_aps_metrics import (
+    _cache_has_current_version,
     build_dashboard_dataset_v53,
     write_dashboard_payloads,
 )
@@ -50,6 +52,13 @@ def _read_cache(cache_path):
     frame = pd.read_csv(cache_path)
     if "date" not in frame.columns:
         raise KeyError(f"El caché {cache_path} no contiene la columna 'date'.")
+    if not _cache_has_current_version(frame):
+        raise ValueError(
+            f"El caché {cache_path} no declara algorithm_version="
+            f"{ALGORITHM_VERSION} de forma única. Regenéralo con "
+            "pipeline/calculate_aps_metrics.py --recompute-all para no mezclar "
+            "metodologías."
+        )
 
     dates = pd.to_datetime(frame["date"], errors="coerce")
     frame = frame.loc[dates.notna()].copy()
@@ -139,7 +148,7 @@ def main():
 
     try:
         frame = _read_cache(cache_path)
-    except (FileNotFoundError, KeyError) as error:
+    except (FileNotFoundError, KeyError, ValueError) as error:
         print(f"[ERROR] {error}")
         sys.exit(1)
 

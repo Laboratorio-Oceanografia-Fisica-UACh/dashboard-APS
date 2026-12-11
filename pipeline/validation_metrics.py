@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline.aps_metrics import (
+    ALGORITHM_VERSION,
     bias,
     mean_geodesic_distance,
     pearson_r,
@@ -99,8 +100,16 @@ def compute_series_metrics(model_frame, reference_frame, min_pairs=2):
     merged = _merge_by_date(model_frame, reference_frame)
     n_pairs = int(len(merged))
 
+    period = None
+    if n_pairs > 0:
+        period = {
+            "start": str(merged["date"].min()),
+            "end": str(merged["date"].max()),
+        }
+
     empty = {
         "n_pairs": n_pairs,
+        "period": period,
         "rmse_psa_hpa": None,
         "bias_psa_hpa": None,
         "corr_psa": None,
@@ -113,6 +122,7 @@ def compute_series_metrics(model_frame, reference_frame, min_pairs=2):
 
     metrics = {
         "n_pairs": n_pairs,
+        "period": period,
         "rmse_psa_hpa": _round_or_none(
             rmse(merged["p_max_fit_model"], merged["p_max_fit_ref"]), 3
         ),
@@ -165,6 +175,7 @@ def _build_row(model, type_label, reference, skill_type, metrics, note):
         "reference": reference,
         "skill_type": skill_type,
         "n_pairs": int(metrics["n_pairs"]),
+        "period": metrics.get("period"),
         "rmse_psa_hpa": metrics["rmse_psa_hpa"],
         "bias_psa_hpa": metrics["bias_psa_hpa"],
         "corr_psa": metrics["corr_psa"],
@@ -191,6 +202,22 @@ def _climatology_frame(dates, climatology):
         "lat_core": np.asarray(interpolators["lat_core"](doy), dtype=float),
         "lon_core": np.asarray(interpolators["lon_core"](doy), dtype=float),
     })
+
+
+def filter_history_by_version(history_frame):
+    """
+    Conserva únicamente las filas del historial GFS del algoritmo vigente.
+
+    Si la columna ``algorithm_version`` no existe se devuelve el marco intacto
+    para no romper pruebas ni historiales previos a la migración; al cargar
+    desde disco, ``load_gfs_history`` aplica el filtro estricto.
+    """
+    if history_frame is None:
+        return None
+    if "algorithm_version" not in history_frame.columns:
+        return history_frame
+    versions = history_frame["algorithm_version"].astype(str)
+    return history_frame.loc[versions == ALGORITHM_VERSION].copy()
 
 
 def _deduplicate_history(history_frame):
@@ -270,23 +297,25 @@ def build_validation_metrics(era5_frame, climatology, gfs_forecast=None,
             ))
 
     if gfs_history_frame is not None and era5_cache_frame is not None:
-        history = _deduplicate_history(gfs_history_frame)
+        history = _deduplicate_history(
+            filter_history_by_version(gfs_history_frame)
+        )
         if len(history) > 0:
             cache = _to_date_frame(era5_cache_frame)
             metrics = compute_series_metrics(history, cache, min_pairs=min_pairs)
-            if metrics["n_pairs"] >= min_pairs:
-                rows.append(_build_row(
-                    model="NOAA GFS Pronóstico",
-                    type_label="Pronóstico vs ERA5 verificante",
-                    reference=REFERENCE_ERA5,
-                    skill_type=SKILL_TYPE_FORECAST,
-                    metrics=metrics,
-                    note=(
-                        "Skill de pronóstico calculado por fecha exacta entre el "
-                        "historial GFS y el reanálisis ERA5. Solo incluye fechas "
-                        "ya verificadas; si no hay pares suficientes se omite."
-                    ),
-                ))
+            rows.append(_build_row(
+                model="NOAA GFS Pronóstico",
+                type_label="Pronóstico vs ERA5 verificante",
+                reference=REFERENCE_ERA5,
+                skill_type=SKILL_TYPE_FORECAST,
+                metrics=metrics,
+                note=(
+                    "Skill de pronóstico calculado por fecha exacta entre el "
+                    "historial GFS del algoritmo vigente y el reanálisis ERA5. "
+                    "Solo incluye fechas ya verificadas; con menos de dos ciclos "
+                    "nuevos se publica N/D."
+                ),
+            ))
 
     return rows
 
@@ -295,7 +324,10 @@ def compute_gfs_verification(gfs_history_frame, era5_cache_frame, min_pairs=2):
     """
     Calcula el payload de verificación GFS vs ERA5 y sus pares por fecha.
     """
-    history = _deduplicate_history(gfs_history_frame) if gfs_history_frame is not None else pd.DataFrame()
+    history = (
+        _deduplicate_history(filter_history_by_version(gfs_history_frame))
+        if gfs_history_frame is not None else pd.DataFrame()
+    )
     cache = _to_date_frame(era5_cache_frame)
     metrics = compute_series_metrics(history, cache, min_pairs=min_pairs)
     merged = _merge_by_date(history, cache)
@@ -324,10 +356,12 @@ def compute_gfs_verification(gfs_history_frame, era5_cache_frame, min_pairs=2):
 
     return {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "algorithm_version": ALGORITHM_VERSION,
         "reference": REFERENCE_ERA5,
         "skill_type": SKILL_TYPE_FORECAST,
         "min_pairs": int(min_pairs),
         "n_pairs": int(metrics["n_pairs"]),
+        "period": metrics.get("period"),
         "metrics": {
             "rmse_psa_hpa": metrics["rmse_psa_hpa"],
             "bias_psa_hpa": metrics["bias_psa_hpa"],
@@ -347,12 +381,29 @@ def compute_gfs_verification(gfs_history_frame, era5_cache_frame, min_pairs=2):
 
 def load_gfs_history(path):
     """
-    Carga el historial GFS archivado. Devuelve None si no existe.
+    Carga el historial GFS archivado filtrando por la versión de algoritmo.
+
+    Devuelve None si el archivo no existe, carece de ``algorithm_version`` o no
+    contiene filas del algoritmo vigente. Nunca mezcla versiones.
     """
     path = Path(path)
     if not path.exists():
         return None
-    return pd.read_csv(path)
+    frame = pd.read_csv(path)
+    if "algorithm_version" not in frame.columns:
+        print(
+            f"[AVISO] El historial GFS {path} no declara algorithm_version; "
+            "se ignora por considerarse legado."
+        )
+        return None
+    frame = filter_history_by_version(frame)
+    if len(frame) == 0:
+        print(
+            f"[AVISO] El historial GFS {path} no contiene ciclos de "
+            f"{ALGORITHM_VERSION}; se ignora."
+        )
+        return None
+    return frame
 
 
 def load_gfs_forecast(path):

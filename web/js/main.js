@@ -79,12 +79,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Inicializar todos los modales científicos individuales
     initScienceModals(rawData);
 
-    // Renderizar estado inicial en el último análisis ERA5 con rejilla real.
-    // El pronóstico GFS sigue accesible mediante el slider.
-    const era5Model = rawData.models['ERA5 Reanálisis'];
-    const initialDate = era5Model && era5Model.dates && era5Model.dates.length > 0
-      ? era5Model.dates[era5Model.dates.length - 1]
-      : timelineDates[timelineDates.length - 1];
+    // Aterrizaje por defecto: primer día del mes calendario anterior.
+    // Prioridad: ?fecha= válida en la URL > resolución determinista con
+    // retroceso al día disponible anterior > último día del timeline.
+    const urlLanding = (typeof ApsUrlState !== 'undefined')
+      ? ApsUrlState.read(window.location.href).fecha
+      : null;
+    const landing = (urlLanding && timelineDates.includes(urlLanding))
+      ? { date: urlLanding, reason: 'url' }
+      : (typeof ApsDateLogic !== 'undefined'
+        ? ApsDateLogic.resolveLanding(timelineDates, new Date())
+        : { date: timelineDates[timelineDates.length - 1], reason: 'fallback' });
+    const initialDate = landing.date || timelineDates[timelineDates.length - 1];
+    console.info(`[TIEMPO] Aterrizaje en ${initialDate} (${landing.reason})`);
     syncTimelineToDate(initialDate);
 
   } catch (error) {
@@ -114,6 +121,118 @@ document.addEventListener('DOMContentLoaded', async () => {
       timelineDates = [new Date().toISOString().split('T')[0]];
     }
     currentDateIndex = timelineDates.length - 1;
+  }
+
+  // -------------------------------------------------------------------------
+  // ATERRIZAJE TEMPORAL, PRESETS, SELLO Y AVISO DE COBERTURA (v5.5)
+  // -------------------------------------------------------------------------
+
+  function getEra5Model() {
+    if (!rawData || !rawData.models) return null;
+    return rawData.models['ERA5 Reanálisis'] ||
+      Object.values(rawData.models).find((model) => model && model.id === 'era5_reanalysis') ||
+      null;
+  }
+
+  function getGfsModel() {
+    if (!rawData || !rawData.models) return null;
+    return rawData.models['NOAA GFS Pronóstico'] ||
+      Object.values(rawData.models).find((model) => model && model.id === 'noaa_gfs_forecast') ||
+      null;
+  }
+
+  function getEra5Dates() {
+    const model = getEra5Model();
+    return (model && Array.isArray(model.dates)) ? model.dates : [];
+  }
+
+  function getGfsDates() {
+    const model = getGfsModel();
+    return (model && Array.isArray(model.dates)) ? model.dates : [];
+  }
+
+  function getGridManifestEntry(modelId, date) {
+    if (!gridStore || !gridStore.manifest || !gridStore.manifest.grids) return null;
+    const entries = gridStore.manifest.grids[modelId];
+    return (entries && entries[date]) || null;
+  }
+
+  function updateTimelinePresets() {
+    if (typeof ApsDateLogic === 'undefined') return;
+    const activeDate = timelineDates[currentDateIndex] || null;
+    const presets = ApsDateLogic.buildPresets({
+      dates: timelineDates,
+      era5Dates: getEra5Dates(),
+      gfsDates: getGfsDates(),
+      activeDate,
+      now: new Date()
+    });
+    presets.forEach((preset) => {
+      const button = document.querySelector(`.btn-preset[data-preset="${preset.id}"]`);
+      if (!button) return;
+      if (preset.date) {
+        button.dataset.targetDate = preset.date;
+        button.disabled = false;
+        button.title = `Ir a ${preset.date}`;
+      } else {
+        delete button.dataset.targetDate;
+        button.disabled = true;
+        button.title = 'Sin cobertura para este periodo';
+      }
+      button.classList.toggle('active', !!preset.date && preset.date === activeDate);
+    });
+  }
+
+  function updateStatusSeal(dateStr, isForecast, forecastHour, model) {
+    if (typeof ApsDateLogic === 'undefined') return;
+    const modelLabel = isForecast
+      ? 'GFS'
+      : (model && model.id === 'era5_reanalysis' ? 'ERA5' : (model && model.name) || 'ERA5');
+    const seal = ApsDateLogic.buildStatusSeal({
+      isForecast,
+      forecastHour,
+      date: dateStr,
+      modelLabel
+    });
+    ['pressureStatusSeal', 'anomalyStatusSeal'].forEach((elementId) => {
+      const element = document.getElementById(elementId);
+      if (!element) return;
+      element.textContent = seal.text;
+      element.dataset.kind = seal.kind;
+      element.hidden = !dateStr;
+    });
+  }
+
+  function updateCoverageNotice(activeDate) {
+    if (typeof ApsDateLogic === 'undefined') return;
+    const notice = document.getElementById('dataCoverageNotice');
+    if (!notice) return;
+    const content = ApsDateLogic.buildCoverageNotice({
+      activeDate,
+      era5Dates: getEra5Dates(),
+      now: new Date()
+    });
+    if (!content) {
+      notice.hidden = true;
+      notice.removeAttribute('data-kind');
+      return;
+    }
+    const full = notice.querySelector('.notice-full');
+    const short = notice.querySelector('.notice-short');
+    if (full) full.textContent = content.full;
+    if (short) short.textContent = content.short;
+    notice.dataset.kind = content.kind;
+    notice.hidden = false;
+  }
+
+  function updateUrlDate(dateStr) {
+    if (!dateStr || typeof ApsUrlState === 'undefined') return;
+    try {
+      const next = ApsUrlState.write(window.location.href, { fecha: dateStr });
+      window.history.replaceState(null, '', next);
+    } catch (error) {
+      console.warn('[URL] No se pudo actualizar ?fecha en la URL:', error);
+    }
   }
 
   function initTimelineController() {
@@ -159,6 +278,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         togglePlayPause(btnPlay);
       });
     }
+
+    // Presets de periodo: el destino real lo resuelve updateTimelinePresets()
+    // y viaja en data-target-date. Un botón deshabilitado no navega.
+    document.querySelectorAll('.btn-preset').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (button.disabled) return;
+        const target = button.dataset.targetDate;
+        if (target) syncTimelineToDate(target);
+      });
+    });
 
     // Teclas de flecha izquierda/derecha para navegar en el tiempo si no se escribe en un input
     document.addEventListener('keydown', (e) => {
@@ -222,13 +351,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const activeDateLabel = document.getElementById('timelineActiveDate');
     const datePicker = document.getElementById('timelineDatePicker');
 
-    const gfsModel = rawData.models['NOAA GFS Pronóstico'] || Object.values(rawData.models).find(m => m.id === 'noaa_gfs_forecast');
+    const gfsModel = getGfsModel();
     const isForecast = !!(gfsModel && gfsModel.dates && gfsModel.dates.includes(activeDate));
 
     if (activeDateLabel) {
       if (isForecast) {
         const fcIdx = gfsModel.dates.indexOf(activeDate);
-        const hours = fcIdx * 24;
+        // La hora real vive en el manifiesto de rejillas (forecast_hour).
+        // fcIdx * 24 solo se usa como respaldo si el manifiesto aún no cargó.
+        const manifestEntry = getGridManifestEntry('noaa_gfs_forecast', activeDate);
+        const hours = (manifestEntry && Number.isInteger(manifestEntry.forecast_hour))
+          ? manifestEntry.forecast_hour
+          : fcIdx * 24;
         activeDateLabel.innerHTML = `${activeDate} <span class="timeline-forecast-badge">🛰️ GFS +${hours}h</span>`;
       } else {
         activeDateLabel.textContent = activeDate;
@@ -238,6 +372,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     updateKpis();
     updateMapForCurrentDate();
+    updateTimelinePresets();
+    updateCoverageNotice(activeDate);
+    updateUrlDate(activeDate);
   }
 
   // =========================================================================
@@ -334,8 +471,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const kpiVolume = document.getElementById('kpiVolume');
     const kpiDecoupling = document.getElementById('kpiDecoupling');
     const kpiDecouplingBadge = document.getElementById('kpiDecouplingBadge');
-    const kpiPatagonia = document.getElementById('kpiPatagonia');
-    const kpiPatagoniaSub = document.getElementById('kpiPatagoniaSub');
 
     const climBaseline = getClimatologyForDate(activeDate);
 
@@ -357,7 +492,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       let hEff = null;
       let distDec = null;
       let azimuth = null;
-      let pPat = null;
 
       if (dIdx !== -1) {
         p = model.p_max_fit ? model.p_max_fit[dIdx] : model.pressure_psa[dIdx];
@@ -370,7 +504,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         hEff = model.h_eff != null ? Number(model.h_eff[dIdx]) : null;
         distDec = model.dist_decoupling_km != null ? Number(model.dist_decoupling_km[dIdx]) : null;
         azimuth = model.azimuth_deg != null ? Number(model.azimuth_deg[dIdx]) : null;
-        pPat = model.p_patagonia ? model.p_patagonia[dIdx] : null;
       }
 
       const anom = (p !== null && climBaseline !== null)
@@ -430,15 +563,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         kpiDecouplingBadge.innerHTML = badgeHtml;
       } else if (kpiDecouplingBadge) {
         kpiDecouplingBadge.innerHTML = '<span class="badge-regime-oceanic">Sin datos</span>';
-      }
-
-      // KPI 5: Caja Norpatagonia
-      if (kpiPatagonia) kpiPatagonia.innerHTML = pPat !== null ? `${pPat.toFixed(2)} <small>hPa</small>` : '-- <small>hPa</small>';
-      if (kpiPatagoniaSub) {
-        const isBlocking = pPat !== null && pPat >= 1018.0;
-        kpiPatagoniaSub.innerHTML = isBlocking ?
-          '<span style="color: #f87171; font-weight:700;">🚨 Condición de Bloqueo Activa</span>' :
-          '<span style="color: #94a3b8;">Sinóptica Normal</span>';
       }
     }
   }
@@ -507,6 +631,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Descarta respuestas obsoletas si el usuario movió el slider mientras cargaba.
     if (requestToken !== mapRequestToken) return;
 
+    // Sello de estado: análisis ERA5 vs pronóstico GFS. La hora se toma del
+    // documento de rejilla ya cargado, nunca de la posición en el slider.
+    const forecastHour = (spatialGrid && Number.isInteger(spatialGrid.forecast_hour))
+      ? spatialGrid.forecast_hour
+      : null;
+    updateStatusSeal(activeDate, isForecast, forecastHour, targetModel);
+
     // Cada mapa se renderiza de forma aislada: un fallo en el mapa de presión
     // no debe impedir que se dibuje el mapa de anomalías.
     try {
@@ -536,6 +667,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // =========================================================================
 
   function initScienceModals(data) {
+    // Textos climatológicos dinámicos: única fuente climatology_monthly.
+    populateClimatologyNarrative(data);
+
     const overlays = document.querySelectorAll('.science-modal-overlay');
 
     function openModal(modalId) {
@@ -607,6 +741,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     const footerCitationBtn = document.getElementById('footerCitationBtn');
     if (openCitationBtn) openCitationBtn.addEventListener('click', () => openModal('citationModalOverlay'));
     if (footerCitationBtn) footerCitationBtn.addEventListener('click', () => openModal('citationModalOverlay'));
+
+    // 5. Modal Metodología de Cálculo (menú y botón contextual)
+    const openNotebookBtn = document.getElementById('openNotebookModalBtn');
+    const footerNotebookBtn = document.getElementById('footerNotebookBtn');
+    if (openNotebookBtn) openNotebookBtn.addEventListener('click', () => openModal('modalNotebookOverlay'));
+    if (footerNotebookBtn) footerNotebookBtn.addEventListener('click', () => openModal('modalNotebookOverlay'));
+    const openNotebookFromPositionBtn = document.getElementById('openNotebookFromPositionBtn');
+    if (openNotebookFromPositionBtn) {
+      openNotebookFromPositionBtn.addEventListener('click', () => {
+        closeModal('modalPositionOverlay');
+        openModal('modalNotebookOverlay');
+      });
+    }
+
+    // 6. Modal Cobertura y Pipeline (menú y footer)
+    const openCoverageBtn = document.getElementById('openCoverageModalBtn');
+    const footerCoverageBtn = document.getElementById('footerCoverageBtn');
+    if (openCoverageBtn) openCoverageBtn.addEventListener('click', () => openModal('modalCoverageOverlay'));
+    if (footerCoverageBtn) footerCoverageBtn.addEventListener('click', () => openModal('modalCoverageOverlay'));
+
+    // 7. Enlace desde el modal de presión al mapa de anomalías
+    const openAnomalyFromPressureBtn = document.getElementById('openAnomalyFromPressureBtn');
+    if (openAnomalyFromPressureBtn) {
+      openAnomalyFromPressureBtn.addEventListener('click', () => {
+        closeModal('modalPressureOverlay');
+        openModal('modalAnomalyOverlay');
+      });
+    }
 
     // Copiar Citas al portapapeles con feedback
     const copyApaBtn = document.getElementById('copyApaBtn');
@@ -762,6 +924,149 @@ async function loadData() {
 
   console.error('[ERROR] No se pudo cargar latest_aps_data.json desde ninguna ruta conocida.');
   return null;
+}
+
+/**
+ * Rellena los textos climatológicos dinámicos de los modales ℹ️.
+ * Fuente única: data.climatology_monthly (WMO 1994-2023, field_monthly).
+ * Si falta la fuente o un valor no es finito, escribe "N/D".
+ * No se usan valores de respaldo ni constantes climáticas en el HTML.
+ */
+function populateClimatologyNarrative(data) {
+  const clim = data && data.climatology_monthly;
+  const MONTHS = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+  ];
+
+  if (!clim) {
+    console.warn('[CLIM] climatology_monthly no disponible; los textos dinámicos se muestran como N/D.');
+  }
+
+  const isNum = (v) => v !== null && v !== undefined && v !== ''
+    && Number.isFinite(Number(v));
+  const num = (v) => (isNum(v) ? Number(v) : null);
+
+  const values = (key) => {
+    const arr = clim && Array.isArray(clim[key]) ? clim[key] : null;
+    if (!arr || arr.length !== 12) return null;
+    return arr.map(num);
+  };
+
+  const meanMonths = (arr, months) => {
+    if (!arr) return null;
+    const vals = months.map((m) => arr[m - 1]);
+    if (vals.some((v) => v === null)) return null;
+    return vals.reduce((a, b) => a + b, 0) / vals.length;
+  };
+
+  const monthName = (index) => (
+    Number.isInteger(index) && index >= 0 && index < 12
+      ? MONTHS[index]
+      : 'N/D'
+  );
+
+  const argExtreme = (arr, mode) => {
+    if (!arr) return { index: null, value: null };
+    let best = null;
+    let bestIndex = null;
+    arr.forEach((v, i) => {
+      if (v === null) return;
+      if (best === null || (mode === 'max' ? v > best : v < best)) {
+        best = v;
+        bestIndex = i;
+      }
+    });
+    return { index: bestIndex, value: best };
+  };
+
+  const circularMeanDeg = (arr) => {
+    if (!arr) return null;
+    const vals = arr.filter((v) => v !== null);
+    if (!vals.length) return null;
+    const rad = vals.map((v) => (v * Math.PI) / 180);
+    const sin = rad.reduce((a, v) => a + Math.sin(v), 0) / rad.length;
+    const cos = rad.reduce((a, v) => a + Math.cos(v), 0) / rad.length;
+    const deg = (Math.atan2(sin, cos) * 180) / Math.PI;
+    return ((deg % 360) + 360) % 360;
+  };
+
+  const fmt = (v, digits = 1) => (v === null ? 'N/D' : v.toFixed(digits));
+  const fmtLat = (v) => (v === null ? 'N/D' : Math.abs(v).toFixed(1));
+
+  const pMax = values('p_max');
+  const latCore = values('lat_core');
+  const area = values('area_1020');
+  const vol = values('vol_integral');
+  const hEff = values('h_eff');
+  const azimuth = values('azimuth_deg');
+
+  const djf = [12, 1, 2];
+  const jja = [6, 7, 8];
+  const south = argExtreme(latCore, 'min');
+  const areaMax = argExtreme(area, 'max');
+  const pMaxMax = argExtreme(pMax, 'max');
+  const pMaxMin = argExtreme(pMax, 'min');
+
+  const valuesByKey = {
+    'lat-core-djf': meanMonths(latCore, djf),
+    'lat-core-jja': meanMonths(latCore, jja),
+    'lat-core-south': south.value,
+    'lat-core-south-month': monthName(south.index),
+    'pmax-djf': meanMonths(pMax, djf),
+    'pmax-jja': meanMonths(pMax, jja),
+    'pmax-max': pMaxMax.value,
+    'pmax-max-month': monthName(pMaxMax.index),
+    'pmax-min': pMaxMin.value,
+    'pmax-min-month': monthName(pMaxMin.index),
+    'area-may': area ? area[4] : null,
+    'vol-may': vol ? vol[4] : null,
+    'heff-may': hEff ? hEff[4] : null,
+    'area-max': areaMax.value,
+    'area-max-month': monthName(areaMax.index),
+    'area-djf': meanMonths(area, djf),
+    'area-jja': meanMonths(area, jja),
+    'azimuth-mean': circularMeanDeg(azimuth),
+    'oceanic-months': azimuth
+      ? azimuth.filter((v) => v !== null && (v < 30 || v >= 210)).length
+      : null
+  };
+
+  const formatters = {
+    'lat-core-djf': fmtLat,
+    'lat-core-jja': fmtLat,
+    'lat-core-south': fmtLat,
+    'lat-core-south-month': (v) => (v === null ? 'N/D' : v),
+    'pmax-djf': (v) => fmt(v, 2),
+    'pmax-jja': (v) => fmt(v, 2),
+    'pmax-max': (v) => fmt(v, 2),
+    'pmax-max-month': (v) => (v === null ? 'N/D' : v),
+    'pmax-min': (v) => fmt(v, 2),
+    'pmax-min-month': (v) => (v === null ? 'N/D' : v),
+    'area-may': (v) => fmt(v, 2),
+    'vol-may': (v) => fmt(v, 2),
+    'heff-may': (v) => fmt(v, 2),
+    'area-max': (v) => fmt(v, 2),
+    'area-max-month': (v) => (v === null ? 'N/D' : v),
+    'area-djf': (v) => fmt(v, 2),
+    'area-jja': (v) => fmt(v, 2),
+    'azimuth-mean': (v) => fmt(v, 1),
+    'oceanic-months': (v) => (v === null ? 'N/D' : String(v))
+  };
+
+  const formatted = {};
+  for (const [key, raw] of Object.entries(valuesByKey)) {
+    formatted[key] = formatters[key] ? formatters[key](raw) : 'N/D';
+  }
+
+  if (typeof document === 'undefined') return formatted;
+
+  document.querySelectorAll('[data-clim]').forEach((el) => {
+    const key = el.dataset.clim;
+    el.textContent = formatted[key] !== undefined ? formatted[key] : 'N/D';
+  });
+
+  return formatted;
 }
 
 function showDataLoadError() {

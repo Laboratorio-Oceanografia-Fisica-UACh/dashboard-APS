@@ -88,11 +88,17 @@ def compute_cell_areas_km2(lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
     return dA
 
 
-def generate_ocean_mask_10m(lats: np.ndarray, lons: np.ndarray, land_union=None) -> np.ndarray:
+def generate_ocean_mask_10m(lats: np.ndarray, lons: np.ndarray, land_union=None,
+                            east_cap=-70.5) -> np.ndarray:
     """
     Genera una matriz booleana 2D (len(lats), len(lons)) donde:
         True  = Océano Pacífico Abierto
         False = Tierra Continental/Islas o Fuera del Límite Oriental Pacífico
+
+    ``east_cap`` es el tope oriental en grados de longitud. Las métricas
+    científicas usan ``east_cap=None`` (sin tope artificial, solo polígono
+    Natural Earth 10m); la capa visual conserva ``-70.5`` para suprimir el
+    efecto muro andino.
     """
     lon_grid, lat_grid = np.meshgrid(lons, lats)
     flat_lons = lon_grid.ravel()
@@ -117,8 +123,10 @@ def generate_ocean_mask_10m(lats: np.ndarray, lons: np.ndarray, land_union=None)
         coast_lons = np.interp(lats, ref_lats[::-1], ref_lons[::-1])
         ocean_mask = lon_grid < coast_lons[:, None]
 
-    # Confinamiento oriental pacífico absoluto: no computar este de -70.5°W
-    ocean_mask = ocean_mask & (lon_grid <= -70.5)
+    # Confinamiento oriental opcional. Se desactiva (None) para las métricas
+    # científicas del notebook y se mantiene en -70.5°W para visualización.
+    if east_cap is not None:
+        ocean_mask = ocean_mask & (lon_grid <= float(east_cap))
     return ocean_mask
 
 

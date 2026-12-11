@@ -23,6 +23,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import pandas as pd
 
+from pipeline.aps_metrics import ALGORITHM_VERSION
+from pipeline.calculate_aps_metrics import _cache_has_current_version
 from pipeline.file_utils import atomic_json_dump
 from pipeline.paths import resolve_project_path
 from pipeline.validation_metrics import compute_gfs_verification
@@ -64,6 +66,14 @@ def main():
         cache = _read_csv(cache_path, "caché ERA5")
     except FileNotFoundError as error:
         print(f"[ERROR] {error}")
+        sys.exit(1)
+
+    if not _cache_has_current_version(cache):
+        print(
+            f"[ERROR] El caché ERA5 {cache_path} no declara "
+            f"algorithm_version={ALGORITHM_VERSION} de forma única. "
+            "Regenéralo antes de verificar GFS."
+        )
         sys.exit(1)
 
     payload = compute_gfs_verification(history, cache, min_pairs=args.min_pairs)

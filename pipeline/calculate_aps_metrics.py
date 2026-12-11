@@ -4,14 +4,16 @@ Pipeline de Cálculo Científico de Métricas del Anticiclón del Pacífico Sur 
 Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)
 Licencia: GNU AGPLv3
 
-Versión 5.3 Definitiva:
-- Erradicación total de aproximaciones empíricas, placeholders y del índice de Bakun.
+Versión 6.0 (`ALGORITHM_VERSION = v6.0_notebook_band`):
+- Réplica del notebook: núcleo subtropical en la banda 21–40°S sobre campo crudo.
+- Dominio extendido de visualización [-56°S, -10°S] x [-130°W, -70°W].
 - Par Dinámico: Núcleo Submalla 2D (fit_quadratic_2d) y Centroide Barométrico Adaptativo.
-- Métricas Termodinámicas y Morfológicas: Área A1020, Integral de Volumen I_vol y Espesor Efectivo H_eff.
+- Métricas Termodinámicas y Morfológicas sobre campo crudo: A1020, I_vol y H_eff.
 - Diagnóstico Geodésico de Desacople: Distancia D_nc y Acimut Náutico θ.
 - Monitoreo Sinóptico en Caja Norpatagonia ([-45°S, -41°S] x [-78°W, -72°W]).
-- Convolución normalizada marina y máscara costera estricta Natural Earth 10m.
-- Normal Estándar Climatológica OMM 1994–2023 (era satelital 4D-Var moderna).
+- Convolución normalizada marina solo como capa visual; máscara Natural Earth 10m.
+- Normal Estándar Climatológica OMM 1994–2023 calculada sobre campos mensuales.
+- Versionado obligatorio del caché, historial GFS, payload y climatología.
 """
 
 import glob
@@ -47,10 +49,19 @@ from pipeline.spatial_geometry import (
     EARTH_RADIUS_KM
 )
 from pipeline.aps_metrics import (
+    ALGORITHM_VERSION,
     TRACK_LAT_NORTH,
     TRACK_LAT_SOUTH,
     TRACK_LON_WEST,
     TRACK_LON_EAST,
+    DISPLAY_LAT_NORTH,
+    DISPLAY_LAT_SOUTH,
+    DISPLAY_LON_WEST,
+    DISPLAY_LON_EAST,
+    CORE_LAT_NORTH,
+    CORE_LAT_SOUTH,
+    CORE_LON_WEST,
+    CORE_LON_EAST,
     PATAGONIA_LAT_MIN,
     PATAGONIA_LAT_MAX,
     PATAGONIA_LON_MIN,
@@ -58,6 +69,7 @@ from pipeline.aps_metrics import (
     P_THRESHOLD,
     R_EARTH_KM,
     fit_quadratic_2d,
+    find_subtropical_center,
     compute_morphology_and_mass_metrics,
     compute_decoupling_vector,
     compute_patagonia_box_pressure,
@@ -86,9 +98,70 @@ from pipeline.validation_metrics import (
 # y se importa arriba para evitar duplicación.
 
 
+ANNUAL_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})\.nc$")
+MONTHLY_NAME = re.compile(r"^era5_mslp_pacifico_(\d{4})_(\d{2})\.nc$")
+
+CACHE_COLUMNS = [
+    "date", "year", "month", "day", "day_of_year",
+    "p_max_fit", "lat_core", "lon_core", "lat_centroid", "lon_centroid",
+    "area_1020", "vol_integral", "h_eff", "dist_decoupling_km",
+    "azimuth_deg", "p_patagonia", "algorithm_version", "core_band",
+    "core_boundary",
+]
+
+
+def _cache_has_current_version(frame):
+    """
+    Indica si una caché declara una única versión de algoritmo vigente.
+    """
+    if frame is None or "algorithm_version" not in frame.columns:
+        return False
+    versions = set(frame["algorithm_version"].dropna().astype(str).unique())
+    return versions == {ALGORITHM_VERSION}
+
+
+def _discover_metric_netcdf(input_dir, start_year=None, end_year=None):
+    """
+    Descubre NetCDF anuales y mensuales y los ordena por prioridad de fecha.
+
+    Los archivos mensuales se procesan después de los anuales para que, al
+    deduplicar por fecha, sus valores prevalezcan sobre el anual incompleto.
+    """
+    nc_pattern = os.path.join(input_dir, "era5_mslp_pacifico_*.nc")
+    entries = []
+    for path in sorted(glob.glob(nc_pattern)):
+        name = os.path.basename(path)
+        if name.startswith(("#", ".")):
+            continue
+        annual = ANNUAL_NAME.fullmatch(name)
+        monthly = MONTHLY_NAME.fullmatch(name)
+        if annual:
+            year = int(annual.group(1))
+            if (start_year is None or year >= start_year) and (end_year is None or year <= end_year):
+                entries.append((path, year, "annual", None, 0))
+        elif monthly:
+            year = int(monthly.group(1))
+            month = int(monthly.group(2))
+            if (start_year is None or year >= start_year) and (end_year is None or year <= end_year):
+                entries.append((path, year, "monthly", month, 1))
+
+    annual_entries = sorted(
+        (item for item in entries if item[2] == "annual"), key=lambda item: item[1]
+    )
+    monthly_entries = sorted(
+        (item for item in entries if item[2] == "monthly"),
+        key=lambda item: (item[1], item[3] or 0),
+    )
+    return annual_entries + monthly_entries
+
+
 def process_netcdf_files(input_dir, cache_csv_path, recompute_all=False, start_year=None, end_year=None):
     """
-    Procesa incrementalmente los archivos NetCDF de ERA5 aplicando la matemática V5.3.
+    Procesa los archivos NetCDF de ERA5 aplicando la matemática V6.0.
+
+    Acepta NetCDF anuales y mensuales. La deduplicación por fecha hace
+    prevalecer el archivo mensual sobre el anual cuando ambos cubren el mismo
+    día. Toda caché sin ``algorithm_version`` vigente se invalida y recomputa.
     """
     try:
         import xarray as xr
@@ -96,80 +169,80 @@ def process_netcdf_files(input_dir, cache_csv_path, recompute_all=False, start_y
         print("[ERROR] xarray no está instalado en el entorno. Ejecuta: pip install xarray netcdf4")
         sys.exit(1)
 
-    nc_pattern = os.path.join(input_dir, "era5_mslp_pacifico_*.nc")
-    all_nc_files = [f for f in glob.glob(nc_pattern) if not os.path.basename(f).startswith(("#", "."))]
-    all_nc_files.sort()
-
-    if not all_nc_files:
+    entries = _discover_metric_netcdf(input_dir, start_year, end_year)
+    if not entries:
         print(f"[AVISO] No se encontraron archivos NetCDF en {input_dir}.")
         return None
 
-    # Filtrar por año si se especifica
-    if start_year is not None or end_year is not None:
-        _YEAR_RE = re.compile(r"^era5_mslp_pacifico_(\d{4})\.nc$")
-        filtered = []
-        for f in all_nc_files:
-            match = _YEAR_RE.fullmatch(os.path.basename(f))
-            if match:
-                y = int(match.group(1))
-                if (start_year is None or y >= start_year) and (end_year is None or y <= end_year):
-                    filtered.append(f)
-        all_nc_files = filtered
-
-    print(f"\n🌊 [PIPELINE V5.3] Se procesarán {len(all_nc_files)} archivos NetCDF en {input_dir}.")
+    monthly_years = {item[1] for item in entries if item[2] == "monthly"}
+    print(
+        f"\n🌊 [PIPELINE {ALGORITHM_VERSION}] Se procesarán {len(entries)} archivos "
+        f"NetCDF en {input_dir} (anuales + mensuales)."
+    )
 
     # Inicializar máscara y geometría
     print("🌍 [GEOMETRÍA] Cargando máscara continental Natural Earth 10m...")
     land_union = download_and_load_natural_earth_10m()
     print("✓ Máscara Natural Earth 10m cargada exitosamente.")
 
-    # Cargar caché si existe y verificar que sea formato V5.3
+    # Cargar caché si existe y verificar que sea del algoritmo vigente
     existing_df = None
     processed_years = set()
-    
+
     if recompute_all:
         print("🔄 [RECOMPUTAR] Bandera --recompute-all activada. Se ignorará la caché previa.")
     elif os.path.exists(cache_csv_path):
         try:
             existing_df = pd.read_csv(cache_csv_path)
-            # Requisitos de esquema V5.3: p_max_fit, area_1020, dist_decoupling_km
-            has_v53_columns = all(col in existing_df.columns for col in [
+            has_columns = all(col in existing_df.columns for col in [
                 "p_max_fit", "lat_core", "lon_core", "lat_centroid", "lon_centroid",
-                "area_1020", "vol_integral", "dist_decoupling_km", "p_patagonia"
+                "area_1020", "vol_integral", "dist_decoupling_km", "p_patagonia",
             ])
-            
-            if not has_v53_columns:
-                print("⚠️ [CACHÉ OBSOLETA] La caché carece de las columnas de Par Dinámico V5.3. Invalidando...")
+            if not has_columns:
+                print("⚠️ [CACHÉ OBSOLETA] Faltan columnas del Par Dinámico. Invalidando...")
+                existing_df = None
+            elif not _cache_has_current_version(existing_df):
+                print(
+                    f"⚠️ [CACHÉ DE OTRA VERSIÓN] Se esperaba algorithm_version="
+                    f"{ALGORITHM_VERSION}. Invalidando y recomputando..."
+                )
                 existing_df = None
             else:
                 processed_years = set(existing_df["year"].unique())
-                print(f"📦 [CACHÉ V5.3 VÁLIDA] Se encontraron {len(processed_years)} años ya procesados con submalla y desacople.")
+                print(
+                    f"📦 [CACHÉ {ALGORITHM_VERSION} VÁLIDA] {len(processed_years)} "
+                    "años ya procesados."
+                )
         except Exception as e:
             print(f"[AVISO] No se pudo leer caché existente ({e}), se reprocesará.")
             existing_df = None
 
     new_rows = []
-    
+    new_priorities = []
+
     # Procesar cada NetCDF
-    for filepath in all_nc_files:
+    for filepath, year_int, kind, _month, priority in entries:
         filename = os.path.basename(filepath)
-        match = re.fullmatch(r"era5_mslp_pacifico_(\d{4})\.nc", filename)
-        if not match:
-            continue
-        year_int = int(match.group(1))
 
-        if year_int in processed_years:
+        # En modo incremental se omiten los anuales ya procesados, salvo que
+        # exista un archivo mensual de actualización para ese año.
+        if (
+            existing_df is not None
+            and kind == "annual"
+            and year_int in processed_years
+            and year_int not in monthly_years
+        ):
             continue
 
-        print(f"⚙️  Procesando año {year_int} ({filename})...")
+        print(f"⚙️  Procesando {kind} {year_int} ({filename})...")
         try:
             with xr.open_dataset(filepath) as ds:
                 time_dim = "valid_time" if "valid_time" in ds.dims else "time"
-                
-                # Recorte al dominio físico del APS [-48°S, -18°S] x [-120°W, -70°W]
+
+                # Recorte al dominio extendido de visualización.
                 sub = ds["msl"].sel(
-                    latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH),
-                    longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST)
+                    latitude=slice(DISPLAY_LAT_NORTH, DISPLAY_LAT_SOUTH),
+                    longitude=slice(DISPLAY_LON_WEST, DISPLAY_LON_EAST),
                 )
 
                 # Conversión de Pascales a Hectopascales y promedio diario
@@ -179,9 +252,11 @@ def process_netcdf_files(input_dir, cache_csv_path, recompute_all=False, start_y
                 lons = sub["longitude"].values
                 time_vals = daily_da[time_dim].values
 
-                # Geometría esférica de celda y máscara oceánica
+                # Geometría esférica de celda y máscara científica sin tope -70.5.
                 dA = compute_cell_areas_km2(lats, lons)
-                ocean_mask = generate_ocean_mask_10m(lats, lons, land_union)
+                metric_mask = generate_ocean_mask_10m(
+                    lats, lons, land_union, east_cap=None
+                )
 
                 for i, t in enumerate(time_vals):
                     date_str = str(t)[:10]
@@ -190,7 +265,8 @@ def process_netcdf_files(input_dir, cache_csv_path, recompute_all=False, start_y
                     metrics = compute_daily_aps_metrics(
                         grid_raw, lats, lons, date=date_str,
                         land_union=land_union, cell_areas=dA,
-                        ocean_mask=ocean_mask, sigma=1.0,
+                        ocean_mask=metric_mask, sigma=1.0,
+                        compute_display=False,
                     )
                     if metrics is None:
                         print(f"⚠️  Sin puntos oceánicos válidos para {date_str}; se omite.")
@@ -214,7 +290,11 @@ def process_netcdf_files(input_dir, cache_csv_path, recompute_all=False, start_y
                         "dist_decoupling_km": metrics["dist_decoupling_km"],
                         "azimuth_deg": metrics["azimuth_deg"],
                         "p_patagonia": metrics["p_patagonia"],
+                        "algorithm_version": metrics["algorithm_version"],
+                        "core_band": metrics["core_band"],
+                        "core_boundary": metrics["core_boundary"],
                     })
+                    new_priorities.append(priority)
 
         except Exception as e:
             print(f"❌ [ERROR] Falló procesamiento de {filename}: {e}")
@@ -222,21 +302,43 @@ def process_netcdf_files(input_dir, cache_csv_path, recompute_all=False, start_y
     # Combinar registros nuevos con caché
     if new_rows:
         new_df = pd.DataFrame(new_rows)
+        new_df["_priority"] = new_priorities
+        # El mensual prevalece: mayor prioridad gana al deduplicar por fecha.
+        new_df = (
+            new_df.sort_values(["date", "_priority"])
+            .drop_duplicates(subset=["date"], keep="last")
+            .drop(columns="_priority")
+        )
         if existing_df is not None:
-            new_years = set(new_df["year"].unique())
-            existing_df = existing_df[~existing_df["year"].isin(new_years)]
+            existing_df = existing_df[
+                ~existing_df["date"].astype(str).isin(new_df["date"].astype(str))
+            ]
             combined_df = pd.concat([existing_df, new_df], ignore_index=True)
         else:
             combined_df = new_df
-        combined_df = combined_df.drop_duplicates(subset=["date"]).sort_values("date").reset_index(drop=True)
+        combined_df = (
+            combined_df.drop_duplicates(subset=["date"])
+            .sort_values("date")
+            .reset_index(drop=True)
+        )
     elif existing_df is not None:
         combined_df = existing_df
     else:
         return None
 
+    # Orden de columnas estable y contrato de versión.
+    for column in CACHE_COLUMNS:
+        if column not in combined_df.columns:
+            combined_df[column] = None
+    extra_columns = [c for c in combined_df.columns if c not in CACHE_COLUMNS]
+    combined_df = combined_df[CACHE_COLUMNS + extra_columns]
+
     # Guardar caché con escritura atómica
     atomic_csv_dump(combined_df, cache_csv_path, index=False)
-    print(f"✅ [CACHÉ V5.3] Base consolidada con {len(combined_df)} días guardada en {cache_csv_path}")
+    print(
+        f"✅ [CACHÉ {ALGORITHM_VERSION}] Base consolidada con "
+        f"{len(combined_df)} días guardada en {cache_csv_path}"
+    )
 
     return combined_df
 
@@ -249,13 +351,22 @@ def extract_latest_spatial_grid(input_dir, df):
     """
     import xarray as xr
 
-    # 1. Identificar el archivo NetCDF correspondiente a la última fecha real de df
+    # 1. Identificar el archivo NetCDF correspondiente a la última fecha real de df.
+    # El mensual prevalece cuando cubre esa fecha (p. ej. 2026-11 con anual 2026
+    # truncado al 10 de noviembre).
     last_date_str = str(df.iloc[-1]["date"])
     last_year = int(last_date_str[:4])
-    expected_file = Path(input_dir) / f"era5_mslp_pacifico_{last_year}.nc"
+    last_month = int(last_date_str[5:7]) if len(last_date_str) >= 7 else None
+    monthly_candidate = (
+        Path(input_dir) / f"era5_mslp_pacifico_{last_year}_{last_month:02d}.nc"
+        if last_month is not None else None
+    )
+    annual_candidate = Path(input_dir) / f"era5_mslp_pacifico_{last_year}.nc"
 
-    if expected_file.exists():
-        latest_file = str(expected_file)
+    if monthly_candidate is not None and monthly_candidate.exists():
+        latest_file = str(monthly_candidate)
+    elif annual_candidate.exists():
+        latest_file = str(annual_candidate)
     else:
         nc_pattern = os.path.join(input_dir, "era5_mslp_pacifico_*.nc")
         valid_files = [
@@ -280,9 +391,9 @@ def extract_latest_spatial_grid(input_dir, df):
         if daily.sizes.get(time_dim, 0) == 0:
             return None
 
-        # Recorte al dominio del APS en resolución nativa (0.25°) para aplicar
-        # la misma máscara oceánica Natural Earth 10m y la convolución
-        # normalizada marina (sigma=1.0) que el motor V5.3 de métricas.
+        # Recorte al dominio extendido en resolución nativa (0.25°). La rejilla
+        # publicada es una capa visual: máscara Natural Earth 10m con tope
+        # -70.5°W y convolución normalizada (sigma=1.0). No alimenta métricas.
         cropped = daily.isel({time_dim: -1}).sel(
             latitude=slice(TRACK_LAT_NORTH, TRACK_LAT_SOUTH),
             longitude=slice(TRACK_LON_WEST, TRACK_LON_EAST),
@@ -351,7 +462,7 @@ def _num_or_none(value, digits):
 def build_dashboard_dataset_v53(df, spatial_grid, era5_cache_df=None,
                                 gfs_history_df=None, climatology=None):
     """
-    Construye la estructura canónica JSON V5.3 y el DataFrame Multimodelo Consolidado.
+    Construye la estructura canónica JSON V6.0 y el DataFrame Multimodelo Consolidado.
     Totalmente libre de Bakun y sustentado en la Climatología Normal OMM 1994–2023.
     Incluye validation_metrics calculado por fecha exacta desde datos reales.
     """
@@ -451,7 +562,7 @@ def build_dashboard_dataset_v53(df, spatial_grid, era5_cache_df=None,
         "ERA5 Reanálisis": era5_model,
     }
 
-    # Asimilar pronóstico GFS solo si trae el esquema V5.3 completo.
+    # Asimilar pronóstico GFS solo si trae el esquema V6.0 completo.
     # Nunca se inventan centroides, áreas, volúmenes ni presión Norpatagonia.
     gfs_forecast_block = None
     gfs_forecast_path = resolve_project_path("data/processed/gfs_forecast_aps.json")
@@ -471,7 +582,7 @@ def build_dashboard_dataset_v53(df, spatial_grid, era5_cache_df=None,
             missing = [key for key in gfs_required_fields if key not in fc]
             if missing:
                 raise KeyError(
-                    "El JSON GFS está incompleto; faltan campos V5.3: "
+                    "El JSON GFS está incompleto; faltan campos V6.0: "
                     + ", ".join(missing)
                     + ". Regenéralo con pipeline/download_gfs_forecast.py."
                 )
@@ -565,7 +676,12 @@ def build_dashboard_dataset_v53(df, spatial_grid, era5_cache_df=None,
             "project": "Observatorio Científico del Anticiclón del Pacífico Sur (APS / ASPS)",
             "institution": "Laboratorio de Oceanografía Física (LOFA) - Universidad Austral de Chile (UACh)",
             "director_cientifico": "Dr. José Garcés Vargas",
-            "version": "5.3",
+            "version": "6.0",
+            "algorithm_version": ALGORITHM_VERSION,
+            "climatology_method": (
+                (climatology.get("metadata") or {}).get("climatology_method")
+                or "field_monthly_1994_2023"
+            ),
             "last_updated": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "climatology_period": "1994-2023 (WMO 30-Year Standard Normal)",
             "climatology_source": "data/processed/wmo_climatology_1994_2023.json",
@@ -580,6 +696,20 @@ def build_dashboard_dataset_v53(df, spatial_grid, era5_cache_df=None,
                 "Normal OMM 1994-2023 para concordancia histórica; "
                 "ERA5 verificante para skill de pronóstico"
             ),
+            "display_domain": {
+                "lat_north": DISPLAY_LAT_NORTH,
+                "lat_south": DISPLAY_LAT_SOUTH,
+                "lon_west": DISPLAY_LON_WEST,
+                "lon_east": DISPLAY_LON_EAST,
+            },
+            "core_band": {
+                "lat_north": CORE_LAT_NORTH,
+                "lat_south": CORE_LAT_SOUTH,
+                "lon_west": CORE_LON_WEST,
+                "lon_east": CORE_LON_EAST,
+                "east_limit": -73.0,
+            },
+            "metric_field": "raw_mslp_not_smoothed",
             "domain": {
                 "lat_north": TRACK_LAT_NORTH,
                 "lat_south": TRACK_LAT_SOUTH,
@@ -654,7 +784,7 @@ def write_dashboard_payloads(dataset, processed_path, web_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Pipeline V5.3 - Métricas del Anticiclón del Pacífico Sur (LOFA UACh)")
+    parser = argparse.ArgumentParser(description="Pipeline V6.0 - Métricas del Anticiclón del Pacífico Sur (LOFA UACh)")
     parser.add_argument("--input-dir", type=str, default="data/raw/mean_sea_level_pressure",
                         help="Directorio con archivos NetCDF. Las rutas relativas se resuelven desde la raíz del proyecto")
     parser.add_argument("--output", type=str, default="data/processed/latest_aps_data.json",
@@ -679,7 +809,7 @@ def main():
     output_path = resolve_project_path(args.output)
     cache_csv_path = resolve_project_path(args.cache_csv)
 
-    # 1. Procesar NetCDFs con la matemática V5.3
+    # 1. Procesar NetCDFs con la matemática V6.0
     df = process_netcdf_files(
         input_dir, cache_csv_path,
         recompute_all=args.recompute_all,

@@ -1,7 +1,7 @@
 /**
  * maps.js
  * Visualización geoespacial interactiva del Anticiclón del Pacífico Sur (APS / ASPS)
- * Implementa Par Dinámico V5.3 (LOFA - UACh):
+ * Implementa Par Dinámico V6.0 (LOFA - UACh):
  * - Núcleo Continuo Submalla 2D (+) y Centroide Barométrico Adaptativo (◇).
  * - Vector Geodésico de Desacople Físico (Distancia D_nc y Rumbo Náutico θ).
  * - Trazado de Isobaras Reales (Marching Squares 2D) con Isóbara 1020 hPa destacada.
@@ -313,7 +313,7 @@ const PRESSURE_BIN_STYLES = (() => {
 })();
 
 // =============================================================================
-// CLASE PRINCIPAL: DASHBOARD MAPS (PAR DINÁMICO V5.3)
+// CLASE PRINCIPAL: DASHBOARD MAPS (PAR DINÁMICO V6.0)
 // =============================================================================
 class DashboardMaps {
   constructor() {
@@ -1060,7 +1060,7 @@ class DashboardMaps {
   }
 
   /**
-   * Actualiza el Mapa de Presión con el Par Dinámico V5.3:
+   * Actualiza el Mapa de Presión con el Par Dinámico V6.0:
    * Núcleo Submalla (+), Centroide Adaptativo (◇), vector de desacople e isobara 1020 destacada.
    */
   updatePressureMap(coreLat, coreLon, maxPressure, centLat = null, centLon = null, dateStr = null, isForecast = false, spatialGrid = null, extraMetrics = {}, modelId = null) {
@@ -1268,7 +1268,7 @@ class DashboardMaps {
           <span>+8</span>
           <span class="colorbar-max">+16</span>
         </div>
-        <div class="colorbar-caption">Bandas de 4 hPa · P − media oceánica</div>
+        <div class="colorbar-caption">ΔP = P − media oceánica del día · bandas de 4 hPa</div>
       `;
       L.DomEvent.disableClickPropagation(div);
       L.DomEvent.disableScrollPropagation(div);
@@ -1633,7 +1633,7 @@ class DashboardMaps {
     const hasValidGrid = this.isValidGrid(spatialGrid, dateStr, modelId);
     const hasAnomaly = hasValidGrid && Array.isArray(spatialGrid.anomaly);
     this.setGridNotice(this.anomalyGridNotice, !hasAnomaly);
-    this.setAnomalyLegend(hasAnomaly, ANOMALY_SCALE_HPA, 'Bandas de 4 hPa · P − media oceánica del dominio');
+    this.setAnomalyLegend(hasAnomaly, ANOMALY_SCALE_HPA, 'ΔP = P − media oceánica del día · bandas de 4 hPa');
     this.updateAnomalyBadge(null, false);
 
     if (!hasAnomaly) return;
@@ -1718,17 +1718,13 @@ class DashboardMaps {
       });
     });
 
-    // 3. Leyenda: referencia real de la media oceánica usada en el cálculo.
-    const referenceValue = Number.isFinite(spatialGrid.anomaly_reference_value)
-      ? spatialGrid.anomaly_reference_value
-      : null;
-    const parts = [];
-    if (dateStr) parts.push(dateStr);
-    if (referenceValue !== null) parts.push(`ref. ${referenceValue.toFixed(1)} hPa`);
+    // 3. Leyenda unificada: la anomalía es espacial (respecto a la media
+    // oceánica del día), nunca climatológica. La fecha ya viaja en el sello de
+    // estado del mapa y la referencia numérica en la cabecera del panel.
     this.setAnomalyLegend(
       true,
       scale,
-      `Bandas de 4 hPa${parts.length ? ` · ${parts.join(' · ')}` : ''}`
+      'ΔP = P − media oceánica del día · bandas de 4 hPa'
     );
 
     // 4. Marcador de referencia del centro solo con métricas finitas.
