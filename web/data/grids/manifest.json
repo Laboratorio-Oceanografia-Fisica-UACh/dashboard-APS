@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T17:13:15.207965+00:00",
+  "generated_at": "2026-12-17T13:00:11.132410+00:00",
   "grids": {
     "era5_reanalysis": {
       "2026-10-31": {
@@ -111488,8 +111488,8 @@
       }
     },
     "noaa_gfs_forecast": {
-      "2026-12-16": {
-        "file": "noaa_gfs_forecast/2026-12-16.json",
+      "2026-12-17": {
+        "file": "noaa_gfs_forecast/2026-12-17.json",
         "encoding": "uint16le_b64_v1",
         "forecast_hour": 0,
         "n_lats": 185,
@@ -111497,19 +111497,10 @@
         "step_deg": 0.25,
         "bytes": 122023
       },
-      "2026-12-17": {
-        "file": "noaa_gfs_forecast/2026-12-17.json",
-        "encoding": "uint16le_b64_v1",
-        "forecast_hour": 24,
-        "n_lats": 185,
-        "n_lons": 241,
-        "step_deg": 0.25,
-        "bytes": 122024
-      },
       "2026-12-18": {
         "file": "noaa_gfs_forecast/2026-12-18.json",
         "encoding": "uint16le_b64_v1",
-        "forecast_hour": 48,
+        "forecast_hour": 24,
         "n_lats": 185,
         "n_lons": 241,
         "step_deg": 0.25,
@@ -111518,7 +111509,7 @@
       "2026-12-19": {
         "file": "noaa_gfs_forecast/2026-12-19.json",
         "encoding": "uint16le_b64_v1",
-        "forecast_hour": 72,
+        "forecast_hour": 48,
         "n_lats": 185,
         "n_lons": 241,
         "step_deg": 0.25,
@@ -111527,7 +111518,7 @@
       "2026-12-20": {
         "file": "noaa_gfs_forecast/2026-12-20.json",
         "encoding": "uint16le_b64_v1",
-        "forecast_hour": 96,
+        "forecast_hour": 72,
         "n_lats": 185,
         "n_lons": 241,
         "step_deg": 0.25,
@@ -111536,16 +111527,16 @@
       "2026-12-21": {
         "file": "noaa_gfs_forecast/2026-12-21.json",
         "encoding": "uint16le_b64_v1",
-        "forecast_hour": 120,
+        "forecast_hour": 96,
         "n_lats": 185,
         "n_lons": 241,
         "step_deg": 0.25,
-        "bytes": 122025
+        "bytes": 122024
       },
       "2026-12-22": {
         "file": "noaa_gfs_forecast/2026-12-22.json",
         "encoding": "uint16le_b64_v1",
-        "forecast_hour": 144,
+        "forecast_hour": 120,
         "n_lats": 185,
         "n_lons": 241,
         "step_deg": 0.25,
@@ -111553,6 +111544,15 @@
       },
       "2026-12-23": {
         "file": "noaa_gfs_forecast/2026-12-23.json",
+        "encoding": "uint16le_b64_v1",
+        "forecast_hour": 144,
+        "n_lats": 185,
+        "n_lons": 241,
+        "step_deg": 0.25,
+        "bytes": 122025
+      },
+      "2026-12-24": {
+        "file": "noaa_gfs_forecast/2026-12-24.json",
         "encoding": "uint16le_b64_v1",
         "forecast_hour": 168,
         "n_lats": 185,
