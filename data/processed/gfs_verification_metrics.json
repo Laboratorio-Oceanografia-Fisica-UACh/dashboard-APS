@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T13:45:45.764835+00:00",
+  "generated_at": "2026-12-24T13:56:05.220915+00:00",
   "algorithm_version": "v6.0_notebook_band",
   "reference": "ERA5 Reanálisis",
   "skill_type": "forecast_skill_vs_era5",
